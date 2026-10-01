@@ -1,0 +1,195 @@
+import { describe, expect, it } from "vitest";
+import { createEmptyCard, Rating, State } from "ts-fsrs";
+import type { CardRec, Note } from "./db";
+import { fuzzRange } from "./scheduler";
+import { medianCardMs, pickDaily, pickFocus, planStats, subjectOf, weakness, type Cand, type DailyState, type FocusState } from "./session";
+
+const NOW = new Date("2026-10-05T07:00:00");
+const DAY = 86_400_000;
+let nextId = 1;
+
+function review(opts: { deck?: string; stabilityDays?: number; agoDays?: number; difficulty?: number; lapses?: number; lastRating?: number; noteId?: number; ord?: number }): Cand {
+  const id = nextId++;
+  const noteId = opts.noteId ?? id;
+  const agoDays = opts.agoDays ?? 10;
+  const fsrs = {
+    ...createEmptyCard(NOW),
+    state: State.Review,
+    reps: 5,
+    lapses: opts.lapses ?? 0,
+    stability: opts.stabilityDays ?? 10,
+    difficulty: opts.difficulty ?? 5,
+    last_review: new Date(NOW.getTime() - agoDays * DAY),
+    due: new Date(NOW.getTime() - 1000),
+  };
+  const deckName = opts.deck ?? "École::Maths::Ch1";
+  const note = { id: noteId, deckId: 1, type: "basic", front: "q", back: "a", tags: [], mathematica: false, createdAt: new Date(2026, 0, id) } as Note;
+  const card = { id, noteId, deckId: 1, ord: opts.ord ?? 0, createdAt: note.createdAt, due: fsrs.due, fsrs, lastRating: opts.lastRating } as CardRec;
+  return { card, note, deckName, subject: subjectOf(deckName, 0) };
+}
+
+function fresh(deck: string, n = 1): Cand {
+  const c = review({ deck });
+  c.card.fsrs = createEmptyCard(NOW);
+  c.card.due = c.card.fsrs.due;
+  c.note.createdAt = new Date(2026, 0, n);
+  return c;
+}
+
+const daily = (over: Partial<DailyState> = {}): DailyState => ({
+  now: NOW.getTime(),
+  endsAt: NOW.getTime() + 20 * 60_000,
+  elapsedFrac: 0.5,
+  newQuota: 0,
+  newShown: 0,
+  buried: new Set(),
+  recentSubjects: [],
+  introduced: new Map(),
+  ...over,
+});
+
+describe("pickDaily", () => {
+  it("sert d'abord la carte la plus en danger (rétrievabilité la plus basse)", () => {
+    const solid = review({ agoDays: 2, stabilityDays: 30 });
+    const forgotten = review({ agoDays: 60, stabilityDays: 5, deck: "École::Maths::Ch1" });
+    expect(pickDaily([solid, forgotten], daily())).toBe(forgotten);
+  });
+
+  it("alterne les matières parmi les cartes urgentes", () => {
+    const m1 = review({ deck: "École::Maths::Ch1", agoDays: 90 });
+    const m2 = review({ deck: "École::Maths::Ch2", agoDays: 80 });
+    const pc = review({ deck: "École::PC::Ch1", agoDays: 40 });
+    // Deux cartes de Maths viennent d'être faites : on passe à PC même si Maths est plus urgent.
+    const pick = pickDaily([m1, m2, pc], daily({ recentSubjects: ["École::Maths", "École::Maths"] }));
+    expect(pick).toBe(pc);
+  });
+
+  it("écarte les cartes sœurs d'une note déjà vue", () => {
+    const a = review({ noteId: 99, ord: 1, agoDays: 100 });
+    const other = review({ agoDays: 5 });
+    expect(pickDaily([a, other], daily({ buried: new Set([99]) }))).toBe(other);
+  });
+
+  it("sert les cartes en apprentissage dues avant tout", () => {
+    const learn = review({ agoDays: 0 });
+    learn.card.fsrs.state = State.Relearning;
+    learn.card.due = new Date(NOW.getTime() - 60_000);
+    const urgent = review({ agoDays: 200, stabilityDays: 2 });
+    expect(pickDaily([urgent, learn], daily())).toBe(learn);
+  });
+
+  it("anticipe une carte en apprentissage seulement si le chrono n'est pas fini", () => {
+    const learn = review({});
+    learn.card.fsrs.state = State.Learning;
+    learn.card.due = new Date(NOW.getTime() + 10 * 60_000);
+    expect(pickDaily([learn], daily())).toBe(learn);
+    expect(pickDaily([learn], daily({ endsAt: NOW.getTime() + 5 * 60_000 }))).toBeNull();
+  });
+
+  it("rythme les nouvelles cartes sur la session et les répartit entre matières", () => {
+    const rev = [review({ agoDays: 30 }), review({ agoDays: 31 })];
+    const m = fresh("École::Maths::Ch1");
+    const p = fresh("École::PC::Ch1");
+    const pool = [...rev, m, p];
+    // Début de session, quota 10 : une nouvelle est déjà attendue, pas dix.
+    expect(pickDaily(pool, daily({ newQuota: 10, elapsedFrac: 0 }))?.card.fsrs.state).toBe(State.New);
+    expect(pickDaily(pool, daily({ newQuota: 10, newShown: 1, elapsedFrac: 0 }))?.card.fsrs.state).toBe(State.Review);
+    // Maths a déjà eu une nouvelle aujourd'hui : on prend PC.
+    expect(pickDaily(pool, daily({ newQuota: 10, elapsedFrac: 0, introduced: new Map([["École::Maths", 1]]) }))).toBe(p);
+  });
+
+  it("introduit les nouvelles dans l'ordre des chapitres", () => {
+    const ch2 = fresh("École::Maths::Ch2", 1);
+    const ch10 = fresh("École::Maths::Ch10", 1);
+    const ch1 = fresh("École::Maths::Ch1", 5);
+    expect(pickDaily([ch10, ch2, ch1], daily({ newQuota: 3, elapsedFrac: 0.5 }))).toBe(ch1);
+  });
+
+  it("n'introduit rien sans quota, et remplit le temps quand il n'y a plus de révisions", () => {
+    const f = fresh("École::Maths::Ch1");
+    expect(pickDaily([f], daily({ newQuota: 0 }))).toBeNull();
+    expect(pickDaily([f], daily({ newQuota: 5, elapsedFrac: 0.9 }))).toBe(f);
+  });
+});
+
+describe("planStats", () => {
+  it("suspend les nouvelles cartes quand le retard dépasse la capacité", () => {
+    const cards = Array.from({ length: 100 }, () => review({}).card);
+    const plan = planStats(cards, { now: NOW, newDoneToday: 0, newPerDay: 10, remainingMs: 20 * 60_000, avgMs: 20_000 });
+    expect(plan.capacity).toBe(60);
+    expect(plan.newSuspended).toBe(true);
+    expect(plan.newToday).toBe(0);
+  });
+  it("laisse le quota restant sinon", () => {
+    const cards = [review({}).card, ...Array.from({ length: 20 }, () => fresh("a").card)];
+    const plan = planStats(cards, { now: NOW, newDoneToday: 4, newPerDay: 10, remainingMs: 20 * 60_000, avgMs: 20_000 });
+    expect(plan).toMatchObject({ dueReviews: 1, newSuspended: false, newToday: 6 });
+  });
+  it("médiane bornée des durées", () => {
+    expect(medianCardMs([])).toBe(20_000);
+    expect(medianCardMs(Array(12).fill(10_000))).toBe(10_000);
+    expect(medianCardMs([...Array(11).fill(10_000), 3_600_000])).toBe(10_000);
+  });
+});
+
+describe("weakness", () => {
+  it("classe une carte ratée au-dessus d'une carte solide, et ignore les nouvelles", () => {
+    const shaky = review({ difficulty: 9, lapses: 3, lastRating: Rating.Again, agoDays: 20, stabilityDays: 4 });
+    const solid = review({ difficulty: 2, lapses: 0, lastRating: Rating.Easy, agoDays: 1, stabilityDays: 60 });
+    expect(weakness(shaky.card, NOW)).toBeGreaterThan(0.6);
+    expect(weakness(solid.card, NOW)).toBeLessThan(0.15);
+    expect(weakness(fresh("a").card, NOW)).toBe(0);
+  });
+});
+
+describe("pickFocus", () => {
+  function rngFrom(seed: number) {
+    let s = seed;
+    return () => ((s = (s * 1664525 + 1013904223) % 4294967296) / 4294967296);
+  }
+  const state = (over: Partial<FocusState> = {}): FocusState => ({ now: NOW.getTime(), ratio: 0.8, seen: new Set(), buried: new Set(), recentIds: [], ...over });
+
+  it("tire surtout des points faibles (≈ 80 %)", () => {
+    const weak = Array.from({ length: 10 }, () => review({ difficulty: 9, lapses: 3, lastRating: Rating.Again, agoDays: 30, stabilityDays: 3 }));
+    const strong = Array.from({ length: 90 }, () => review({ difficulty: 2, lastRating: Rating.Easy, agoDays: 1, stabilityDays: 200 }));
+    const pool = [...weak, ...strong];
+    const rng = rngFrom(42);
+    const weakIds = new Set(weak.map((c) => c.card.id));
+    let hits = 0;
+    const N = 2000;
+    for (let i = 0; i < N; i++) {
+      const pick = pickFocus(pool, state(), rng)!;
+      if (weakIds.has(pick.card.id)) hits++;
+    }
+    // Les 10 % de cartes faibles reçoivent bien plus de 80 % des tirages.
+    expect(hits / N).toBeGreaterThan(0.78);
+  });
+
+  it("ne répète pas une carte dans un tour, évite les sœurs, puis recommence", () => {
+    const a = review({ noteId: 1, ord: 0 });
+    const b = review({ noteId: 1, ord: 1 });
+    const c = review({});
+    const st = state();
+    const first = pickFocus([a, b, c], st, rngFrom(1))!;
+    st.seen.add(first.card.id);
+    st.buried.add(first.note.id);
+    const second = pickFocus([a, b, c], st, rngFrom(2))!;
+    expect(second.card.id).not.toBe(first.card.id);
+    if (first.note.id === 1) expect(second).toBe(c);
+  });
+
+  it("fonctionne sur un dossier de cartes jamais vues", () => {
+    const pool = [fresh("a"), fresh("a", 2)];
+    expect(pickFocus(pool, state(), rngFrom(3))).not.toBeNull();
+  });
+});
+
+describe("fuzzRange", () => {
+  it("pas de fuzz sous 2,5 jours, plage croissante au-delà", () => {
+    expect(fuzzRange(1)).toEqual([1, 1]);
+    expect(fuzzRange(10)).toEqual([8, 12]);
+    const [lo, hi] = fuzzRange(100);
+    expect(lo).toBeLessThan(100);
+    expect(hi).toBeGreaterThan(100);
+  });
+});

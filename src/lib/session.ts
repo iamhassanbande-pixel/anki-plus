@@ -1,0 +1,200 @@
+// Moteur de sélection des cartes. Fonctions pures : l'état de la session est passé en paramètre.
+//
+// Session du jour (chronométrée) — ordre de priorité à chaque carte :
+//   1. cartes en (ré)apprentissage dont l'heure est venue
+//   2. nouvelle carte si le rythme d'introduction l'exige, sinon la révision la plus « en danger »
+//      (rétrievabilité la plus basse), en alternant les matières
+//   3. à défaut, une carte en apprentissage dont l'heure vient avant la fin du chrono
+// Les cartes sœurs (même note) sont écartées pour le reste de la session.
+//
+// Entraînement par dossier : `focusRatio` des cartes tirées parmi les points faibles
+// (probabilité ∝ faiblesse²), le reste au hasard dans tout le dossier.
+
+import { Rating, State } from "ts-fsrs";
+import type { CardRec, Note } from "./db";
+import { retrievability } from "./scheduler";
+import { SEP } from "./db";
+
+export interface Cand {
+  card: CardRec;
+  note: Note;
+  /** Nom complet du dossier de la carte. */
+  deckName: string;
+  /** Matière (pour alterner et équilibrer les nouvelles cartes). */
+  subject: string;
+}
+
+const natural = (a: string, b: string) => a.localeCompare(b, "fr", { numeric: true });
+
+/** Matière d'une carte : 2 premiers niveaux pour « tout », sinon le niveau sous le dossier ouvert. */
+export function subjectOf(deckName: string, scopeDepth: number): string {
+  return deckName
+    .split(SEP)
+    .slice(0, scopeDepth === 0 ? 2 : scopeDepth + 1)
+    .join(SEP);
+}
+
+const isLearning = (c: CardRec) => c.fsrs.state === State.Learning || c.fsrs.state === State.Relearning;
+
+// ---------- faiblesse ----------
+
+/** 0 (acquise ou jamais vue) → 1 (très fragile). Mélange oubli probable, difficulté, échecs, dernière réponse. */
+export function weakness(card: CardRec, now = new Date(), retention?: number): number {
+  const f = card.fsrs;
+  if (f.state === State.New || f.reps === 0) return 0;
+  const forgetting = 1 - retrievability(card, now, retention);
+  const difficulty = Math.min(1, Math.max(0, (f.difficulty - 1) / 9));
+  const lapses = Math.min(1, f.lapses / 3);
+  const last = card.lastRating === Rating.Again ? 1 : card.lastRating === Rating.Hard ? 0.5 : 0;
+  return Math.min(1, 0.35 * forgetting + 0.25 * difficulty + 0.2 * lapses + 0.1 * last + (isLearning(card) ? 0.1 : 0));
+}
+
+/** Cartes qui résistent : beaucoup d'échecs. */
+export const isLeech = (card: CardRec) => card.fsrs.lapses >= 8;
+
+// ---------- session du jour ----------
+
+export interface DailyState {
+  now: number;
+  /** Fin du chrono (ms) : sert à la « préparation » des cartes en apprentissage. */
+  endsAt: number;
+  /** 0 → 1 : part du temps déjà écoulée. */
+  elapsedFrac: number;
+  newQuota: number;
+  newShown: number;
+  /** Notes dont une carte a déjà été vue dans la session. */
+  buried: Set<number>;
+  /** Matières des dernières cartes (la plus récente en dernier). */
+  recentSubjects: string[];
+  /** Nouvelles cartes introduites aujourd'hui, par matière. */
+  introduced: Map<string, number>;
+  retention?: number;
+}
+
+/** Part de la session après laquelle toutes les nouvelles cartes du jour doivent avoir été introduites. */
+const NEW_DEADLINE = 0.7;
+/** Parmi les K révisions les plus urgentes, on cherche une matière différente des deux précédentes. */
+const INTERLEAVE_WINDOW = 6;
+
+export function pickDaily(pool: Cand[], st: DailyState): Cand | null {
+  const now = new Date(st.now);
+  const eligible = (c: Cand) => !st.buried.has(c.note.id) || isLearning(c.card);
+
+  const learning = pool.filter((c) => isLearning(c.card) && eligible(c));
+  const due = learning.filter((c) => c.card.due.getTime() <= st.now);
+  if (due.length) return due.reduce((a, b) => (b.card.due < a.card.due ? b : a));
+
+  const reviews = pool.filter((c) => c.card.fsrs.state === State.Review && c.card.due.getTime() <= st.now && eligible(c));
+  const fresh = st.newShown < st.newQuota ? pool.filter((c) => c.card.fsrs.state === State.New && eligible(c)) : [];
+
+  const expectedNew = Math.ceil(st.newQuota * Math.min(1, (st.elapsedFrac + 0.05) / NEW_DEADLINE));
+  if (fresh.length && (reviews.length === 0 || st.newShown < expectedNew)) return pickNew(fresh, st.introduced);
+
+  if (reviews.length) {
+    const ranked = reviews
+      .map((c) => ({ c, r: retrievability(c.card, now, st.retention) }))
+      .sort((a, b) => a.r - b.r)
+      .slice(0, INTERLEAVE_WINDOW);
+    const recent = st.recentSubjects.slice(-2);
+    return (ranked.find((x) => !recent.includes(x.c.subject)) ?? ranked[0]).c;
+  }
+
+  const ahead = learning.filter((c) => c.card.due.getTime() <= st.endsAt);
+  if (ahead.length) return ahead.reduce((a, b) => (b.card.due < a.card.due ? b : a));
+  return null;
+}
+
+/** Nouvelle carte : matière la moins avancée aujourd'hui, puis ordre naturel des chapitres et de création. */
+function pickNew(fresh: Cand[], introduced: Map<string, number>): Cand {
+  const subjects = [...new Set(fresh.map((c) => c.subject))].sort(natural);
+  const subject = subjects.reduce((a, b) => ((introduced.get(b) ?? 0) < (introduced.get(a) ?? 0) ? b : a));
+  return fresh
+    .filter((c) => c.subject === subject)
+    .sort((a, b) => natural(a.deckName, b.deckName) || a.note.createdAt.getTime() - b.note.createdAt.getTime() || a.note.id - b.note.id || a.card.ord - b.card.ord)[0];
+}
+
+// ---------- charge prévisionnelle ----------
+
+export interface Plan {
+  /** Révisions dues (cartes déjà apprises). */
+  dueReviews: number;
+  /** Cartes en apprentissage dues maintenant. */
+  dueLearning: number;
+  /** Nouvelles cartes disponibles aujourd'hui. */
+  newToday: number;
+  /** Cartes qu'on peut traiter dans le temps restant, au rythme habituel. */
+  capacity: number;
+  /** Trop de retard : les nouvelles cartes sont suspendues. */
+  newSuspended: boolean;
+}
+
+/** Au-delà de ce multiple de la capacité en retard, on cesse d'introduire du neuf. */
+export const BACKLOG_FACTOR = 1.5;
+
+export function planStats(cards: CardRec[], opts: { now: Date; newDoneToday: number; newPerDay: number; remainingMs: number; avgMs: number }): Plan {
+  const t = opts.now.getTime();
+  let dueReviews = 0;
+  let dueLearning = 0;
+  let newAvailable = 0;
+  for (const c of cards) {
+    const s = c.fsrs.state;
+    if (s === State.New) newAvailable++;
+    else if (c.due.getTime() <= t) {
+      if (s === State.Review) dueReviews++;
+      else dueLearning++;
+    }
+  }
+  const capacity = Math.floor(opts.remainingMs / opts.avgMs);
+  const newSuspended = dueReviews + dueLearning > capacity * BACKLOG_FACTOR && dueReviews + dueLearning > 0;
+  const quota = newSuspended ? 0 : Math.max(0, opts.newPerDay - opts.newDoneToday);
+  return { dueReviews, dueLearning, newToday: Math.min(quota, newAvailable), capacity, newSuspended };
+}
+
+/** Durée médiane (ms) d'une carte, bornée pour écarter les pauses ; 20 s par défaut. */
+export function medianCardMs(durations: number[]): number {
+  const d = durations.map((x) => Math.min(90_000, Math.max(3_000, x))).sort((a, b) => a - b);
+  return d.length >= 10 ? d[Math.floor(d.length / 2)] : 20_000;
+}
+
+// ---------- entraînement par dossier ----------
+
+export interface FocusState {
+  now: number;
+  /** Part de cartes « points faibles » (0–1). */
+  ratio: number;
+  /** Cartes déjà montrées pendant ce tour. */
+  seen: Set<number>;
+  buried: Set<number>;
+  /** Dernières cartes montrées, pour éviter une répétition immédiate. */
+  recentIds: number[];
+  retention?: number;
+}
+
+export function pickFocus(pool: Cand[], st: FocusState, rng: () => number = Math.random): Cand | null {
+  const now = new Date(st.now);
+  const candidates = () => pool.filter((c) => !st.seen.has(c.card.id) && !st.buried.has(c.note.id));
+  let avail = candidates();
+  if (avail.length === 0) {
+    // Tour terminé : on repart de zéro.
+    st.seen.clear();
+    st.buried.clear();
+    avail = candidates();
+  }
+  if (avail.length === 0) return null;
+  const spaced = avail.filter((c) => !st.recentIds.includes(c.card.id));
+  if (spaced.length) avail = spaced;
+
+  const weak = avail
+    .map((c) => ({ c, w: weakness(c.card, now, st.retention) }))
+    .filter((x) => x.w > 0);
+  if (weak.length && rng() < st.ratio) {
+    const weights = weak.map((x) => Math.max(x.w, 0.02) ** 2);
+    let r = rng() * weights.reduce((a, b) => a + b, 0);
+    for (let i = 0; i < weak.length; i++) {
+      r -= weights[i];
+      if (r <= 0) return weak[i].c;
+    }
+    return weak[weak.length - 1].c;
+  }
+  return avail[Math.floor(rng() * avail.length)];
+}

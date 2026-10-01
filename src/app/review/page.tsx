@@ -1,144 +1,378 @@
 "use client";
 
 import Link from "next/link";
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import type { Grade } from "ts-fsrs";
-import { db, deckFamily, type CardRec, type Note } from "@/lib/db";
-import { GRADES, previewIntervals, reviewCard, State, undoReview } from "@/lib/scheduler";
+import { Rating, type Grade } from "ts-fsrs";
+import { db, deckFamily, SEP, type CardRec } from "@/lib/db";
+import { GRADES, previewIntervals, reviewCard, startOfDay, State, undoReview } from "@/lib/scheduler";
+import { medianCardMs, pickDaily, pickFocus, planStats, subjectOf, type Cand, type DailyState, type FocusState } from "@/lib/session";
+import { loadDaily, loadSettings, saveDaily, type Settings } from "@/lib/settings";
 import { MathText } from "@/components/MathText";
 
-const NEW_PER_SESSION = 20;
-const FREE_SESSION_SIZE = 20;
-const RELEARN_WINDOW_MS = 20 * 60 * 1000;
+const EXTRA_MS = 5 * 60_000;
 
-interface Item { card: CardRec; note: Note }
-interface Last { previous: Item; reviewId?: number }
+interface Engine {
+  mode: "daily" | "focus";
+  settings: Settings;
+  pool: Cand[];
+  budgetMs: number;
+  /** Temps déjà dépensé quand la session démarre (pour le rythme des nouvelles cartes). */
+  startSpentMs: number;
+  daily: DailyState;
+  focus: FocusState;
+}
+
+interface Last {
+  prev: Cand;
+  reviewId?: number;
+  wasNew: boolean;
+  correct: boolean;
+}
+
+type Phase = "loading" | "already" | "running" | "checkpoint" | "done";
 
 const norm = (s: string) => s.replace(/[$\s]/g, "").toLowerCase();
-
-function shuffle<T>(a: T[]): T[] {
-  const r = [...a];
-  for (let i = r.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [r[i], r[j]] = [r[j], r[i]];
-  }
-  return r;
-}
+const clock = (ms: number) => {
+  const s = Math.ceil(Math.max(0, ms) / 1000);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+};
 
 function ReviewInner() {
   const params = useSearchParams();
   const deck = params.get("deck") ?? "all";
   const tag = params.get("tag");
-  const free = params.get("free") === "1";
+  const mode: "daily" | "focus" = params.get("mode") === "focus" || params.get("free") === "1" ? "focus" : "daily";
 
-  const [queue, setQueue] = useState<Item[] | null>(null);
-  const [revealed, setRevealed] = useState(false);
-  const [done, setDone] = useState(0);
-  const [busy, setBusy] = useState(false);
-  const [last, setLast] = useState<Last | null>(null);
-  const [typed, setTyped] = useState("");
+  const engine = useRef<Engine | null>(null);
   const shownAt = useRef(0);
+  const spentRef = useRef(0);
+  const extraRef = useRef(0);
+  const lastRef = useRef<Last | null>(null);
+  const summary = useRef({ done: 0, correct: 0, newLearned: 0 });
 
+  const [phase, setPhase] = useState<Phase>("loading");
+  const [item, setItem] = useState<Cand | null>(null);
+  const [revealed, setRevealed] = useState(false);
+  const [typed, setTyped] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const [spentMs, setSpentMs] = useState(0);
+  const [stats, setStats] = useState({ done: 0, correct: 0, newLearned: 0 });
+  const [cfg, setCfg] = useState({ budgetMs: 0, retention: 0.9, startSpentMs: 0 });
+  const [leftDue, setLeftDue] = useState(0);
+  const [intervals, setIntervals] = useState<Record<Grade, string> | null>(null);
+  const [canUndo, setCanUndo] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [reload, setReload] = useState(0);
+
+  const { budgetMs } = cfg;
+  const doneCount = stats.done;
+  const timeUp = mode === "daily" && phase === "running" && budgetMs > 0 && spentMs >= budgetMs;
+
+  const persist = useCallback(() => {
+    if (mode === "daily") saveDaily({ spentMs: Math.round(spentRef.current), extraMs: extraRef.current });
+  }, [mode]);
+
+  /** Termine la session (ou marque un point d'étape) et compte ce qui reste dû dans le périmètre. */
+  const finish = useCallback((next: "done" | "checkpoint") => {
+    const e = engine.current;
+    const now = Date.now();
+    setLeftDue(e ? e.pool.filter((c) => c.card.fsrs.state !== State.New && c.card.due.getTime() <= now).length : 0);
+    setItem(null);
+    setPhase(next);
+  }, []);
+
+  const advance = useCallback(() => {
+    const e = engine.current;
+    if (!e) return;
+    const now = Date.now();
+    let picked: Cand | null;
+    if (e.mode === "daily") {
+      const remaining = Math.max(0, e.budgetMs - spentRef.current);
+      const span = Math.max(1, e.budgetMs - e.startSpentMs);
+      e.daily.now = now;
+      e.daily.endsAt = now + remaining;
+      e.daily.elapsedFrac = Math.min(1, (spentRef.current - e.startSpentMs) / span);
+      picked = pickDaily(e.pool, e.daily);
+    } else {
+      e.focus.now = now;
+      picked = pickFocus(e.pool, e.focus);
+      if (picked) {
+        e.focus.seen.add(picked.card.id);
+        e.focus.buried.add(picked.note.id);
+        e.focus.recentIds = [...e.focus.recentIds, picked.card.id].slice(-3);
+      }
+    }
+    if (!picked) return finish("done");
+    setItem(picked);
+    setRevealed(false);
+    setIntervals(null);
+    setTyped("");
+    shownAt.current = now;
+    setPhase("running");
+  }, [finish]);
+
+  // ----- chargement de la session -----
   useEffect(() => {
+    let cancelled = false;
     (async () => {
-      const decks = await db.decks.toArray();
+      const [settings, dailyT, decks, noteList] = await Promise.all([loadSettings(), loadDaily(), db.decks.toArray(), db.notes.toArray()]);
+      const notes = new Map(noteList.map((n) => [n.id, n]));
+      const deckName = new Map(decks.map((d) => [d.id, d.name]));
       const ids = deck === "all" ? decks.map((d) => d.id) : deckFamily(decks, Number(deck));
-      const notes = new Map((await db.notes.toArray()).map((n) => [n.id, n]));
-      const now = new Date();
+      const scopeDepth = deck === "all" ? 0 : (deckName.get(Number(deck)) ?? "").split(SEP).length;
+
       let cards = (await db.cards.where("deckId").anyOf(ids).toArray()).filter((c) => notes.has(c.noteId));
       if (tag) cards = cards.filter((c) => notes.get(c.noteId)!.tags.includes(tag));
-      let items: Item[];
-      if (free) {
-        items = shuffle(cards).slice(0, FREE_SESSION_SIZE).map((card) => ({ card, note: notes.get(card.noteId)! }));
-      } else {
-        const due = cards.filter((c) => c.due <= now);
-        const reviews = due.filter((c) => c.fsrs.state !== State.New).sort((a, b) => a.due.getTime() - b.due.getTime());
-        const fresh = due.filter((c) => c.fsrs.state === State.New).slice(0, NEW_PER_SESSION);
-        items = [...reviews, ...fresh].map((card) => ({ card, note: notes.get(card.noteId)! }));
+      const pool: Cand[] = cards.map((card) => {
+        const name = deckName.get(card.deckId) ?? "";
+        return { card, note: notes.get(card.noteId)!, deckName: name, subject: subjectOf(name, scopeDepth) };
+      });
+
+      const now = new Date();
+      const reviewsToday = await db.reviews.where("reviewedAt").aboveOrEqual(startOfDay(now)).toArray();
+      const recent = await db.reviews.orderBy("reviewedAt").reverse().limit(200).toArray();
+      const newToday = reviewsToday.filter((r) => r.state === State.New);
+      const byId = new Map(pool.map((c) => [c.card.id, c]));
+      const introduced = new Map<string, number>();
+      for (const r of newToday) {
+        const s = byId.get(r.cardId)?.subject;
+        if (s) introduced.set(s, (introduced.get(s) ?? 0) + 1);
       }
-      shownAt.current = Date.now();
-      setQueue(items);
+
+      const budgetMs = settings.dailyMinutes * 60_000 + dailyT.extraMs;
+      const plan = planStats(cards, {
+        now,
+        newDoneToday: newToday.length,
+        newPerDay: settings.newPerDay,
+        remainingMs: Math.max(0, budgetMs - dailyT.spentMs),
+        avgMs: medianCardMs(recent.map((r) => r.durationMs)),
+      });
+
+      if (cancelled) return;
+      spentRef.current = dailyT.spentMs;
+      extraRef.current = dailyT.extraMs;
+      setSpentMs(dailyT.spentMs);
+      summary.current = { done: 0, correct: 0, newLearned: 0 };
+      lastRef.current = null;
+      setCanUndo(false);
+      setStats({ ...summary.current });
+      setCfg({ budgetMs, retention: settings.retention, startSpentMs: dailyT.spentMs });
+      setNotice(mode === "daily" && plan.newSuspended ? "Beaucoup de retard : les nouvelles cartes sont suspendues aujourd’hui." : "");
+      engine.current = {
+        mode,
+        settings,
+        pool,
+        budgetMs,
+        startSpentMs: dailyT.spentMs,
+        daily: {
+          now: Date.now(),
+          endsAt: Date.now(),
+          elapsedFrac: 0,
+          newQuota: plan.newToday,
+          newShown: 0,
+          buried: new Set(),
+          recentSubjects: [],
+          introduced,
+          retention: settings.retention,
+        },
+        focus: { now: Date.now(), ratio: settings.focusRatio, seen: new Set(), buried: new Set(), recentIds: [], retention: settings.retention },
+      };
+      if (mode === "daily" && dailyT.spentMs >= budgetMs) setPhase("already");
+      else advance();
     })();
-  }, [deck, tag, free]);
+    return () => {
+      cancelled = true;
+    };
+  }, [deck, tag, mode, reload, advance]);
 
-  const item = queue?.[0];
-  const intervals = useMemo(() => (item && revealed && !free ? previewIntervals(item.card) : null), [item, revealed, free]);
+  // ----- chronomètre : temps actif uniquement (onglet visible, hors pause) -----
+  useEffect(() => {
+    if (phase !== "running" || paused || mode !== "daily") return;
+    let last = performance.now();
+    const tick = setInterval(() => {
+      const t = performance.now();
+      const dt = t - last;
+      last = t;
+      if (document.visibilityState !== "visible") return;
+      spentRef.current += dt;
+      setSpentMs(spentRef.current);
+    }, 500);
+    const save = setInterval(persist, 5000);
+    const onHide = () => document.visibilityState === "hidden" && persist();
+    document.addEventListener("visibilitychange", onHide);
+    return () => {
+      clearInterval(tick);
+      clearInterval(save);
+      document.removeEventListener("visibilitychange", onHide);
+      persist();
+    };
+  }, [phase, paused, mode, persist]);
 
-  const reveal = useCallback(() => setRevealed(true), []);
-
-  const next = useCallback(() => {
-    setRevealed(false);
-    setTyped("");
-    shownAt.current = Date.now();
-  }, []);
+  const reveal = useCallback(() => {
+    if (item) setIntervals(previewIntervals(item.card, new Date(), cfg.retention));
+    setRevealed(true);
+  }, [item, cfg.retention]);
 
   const grade = useCallback(
     async (g: Grade) => {
-      if (!item || busy) return;
+      const e = engine.current;
+      if (!item || !e || busy) return;
       setBusy(true);
-      if (free) {
-        // Mode libre : le planning n'est pas modifié ; une carte ratée revient en fin de session.
-        setQueue((q) => (q ?? []).slice(1).concat(g === 1 ? [item] : []));
-        setLast(null);
-      } else {
-        const { card: updated, reviewId } = await reviewCard(item.card, g, Date.now() - shownAt.current);
-        setQueue((q) => {
-          const rest = (q ?? []).slice(1);
-          return updated.due.getTime() - Date.now() < RELEARN_WINDOW_MS ? [...rest, { ...item, card: updated }] : rest;
-        });
-        setLast({ previous: item, reviewId });
+      const wasNew = item.card.fsrs.state === State.New;
+      let updated: CardRec = item.card;
+      let reviewId: number | undefined;
+      if (e.mode === "daily" || e.settings.focusUpdatesSchedule) {
+        ({ card: updated, reviewId } = await reviewCard(item.card, g, Date.now() - shownAt.current, e.settings.retention));
       }
-      setDone((n) => n + 1);
-      next();
+      const idx = e.pool.findIndex((c) => c.card.id === item.card.id);
+      if (idx >= 0) e.pool[idx] = { ...item, card: updated };
+
+      if (e.mode === "daily") {
+        e.daily.buried.add(item.note.id);
+        e.daily.recentSubjects = [...e.daily.recentSubjects, item.subject].slice(-6);
+        if (wasNew) {
+          e.daily.newShown++;
+          e.daily.introduced.set(item.subject, (e.daily.introduced.get(item.subject) ?? 0) + 1);
+        }
+      } else if (g === Rating.Again) {
+        e.focus.seen.delete(item.card.id); // une carte ratée peut revenir dans le tour
+      }
+
+      const correct = g !== Rating.Again;
+      summary.current.done++;
+      if (correct) summary.current.correct++;
+      if (wasNew) summary.current.newLearned++;
+      lastRef.current = { prev: item, reviewId, wasNew, correct };
+      setCanUndo(true);
+      setStats({ ...summary.current });
       setBusy(false);
+
+      // Le chrono ne coupe jamais une carte en cours : on termine seulement une fois celle-ci notée.
+      if (e.mode === "daily" && spentRef.current >= e.budgetMs) {
+        persist();
+        finish("done");
+      } else if (e.mode === "focus" && summary.current.done % e.settings.focusBatch === 0) {
+        finish("checkpoint");
+      } else advance();
     },
-    [item, busy, free, next],
+    [item, busy, advance, persist, finish],
   );
 
   const undo = useCallback(async () => {
-    if (!last || busy) return;
+    const e = engine.current;
+    const l = lastRef.current;
+    if (!e || !l || busy) return;
     setBusy(true);
-    if (last.reviewId !== undefined) await undoReview(last.previous.card, last.reviewId);
-    setQueue((q) => [last.previous, ...(q ?? []).filter((x) => x.card.id !== last.previous.card.id)]);
-    setDone((n) => n - 1);
-    setLast(null);
-    next();
+    if (l.reviewId !== undefined) await undoReview(l.prev.card, l.reviewId);
+    const idx = e.pool.findIndex((c) => c.card.id === l.prev.card.id);
+    if (idx >= 0) e.pool[idx] = l.prev;
+    if (e.mode === "daily") {
+      e.daily.buried.delete(l.prev.note.id);
+      e.daily.recentSubjects.pop();
+      if (l.wasNew) {
+        e.daily.newShown--;
+        e.daily.introduced.set(l.prev.subject, (e.daily.introduced.get(l.prev.subject) ?? 1) - 1);
+      }
+    } else {
+      if (item) {
+        e.focus.seen.delete(item.card.id);
+        e.focus.buried.delete(item.note.id);
+      }
+      e.focus.seen.add(l.prev.card.id);
+    }
+    summary.current.done--;
+    if (l.correct) summary.current.correct--;
+    if (l.wasNew) summary.current.newLearned--;
+    lastRef.current = null;
+    setCanUndo(false);
+    setStats({ ...summary.current });
+    setItem(l.prev);
+    setRevealed(false);
+    setIntervals(null);
+    setTyped("");
+    shownAt.current = Date.now();
     setBusy(false);
-  }, [last, busy, next]);
+  }, [busy, item]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!item || e.target instanceof HTMLInputElement) return;
+      if (phase !== "running" || !item || paused || e.target instanceof HTMLInputElement) return;
       if (!revealed && (e.key === " " || e.key === "Enter")) { e.preventDefault(); reveal(); }
       else if (revealed && ["1", "2", "3", "4"].includes(e.key)) grade(GRADES[Number(e.key) - 1].grade);
       else if (revealed && (e.key === " " || e.key === "Enter")) { e.preventDefault(); grade(GRADES[2].grade); }
-      else if (e.key === "z" && last) undo();
+      else if (e.key === "z" && canUndo) undo();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [item, revealed, reveal, grade, undo, last]);
+  }, [phase, item, paused, revealed, reveal, grade, undo, canUndo]);
 
-  if (!queue) return <p className="pt-10 text-center text-muted">Chargement…</p>;
+  // ----- écrans hors carte -----
+  if (phase === "loading") return <p className="pt-10 text-center text-muted">Chargement…</p>;
 
-  if (!item) {
-    const q = new URLSearchParams();
-    if (deck !== "all") q.set("deck", deck);
-    if (tag) q.set("tag", tag);
-    q.set("free", "1");
+  if (phase === "already") {
     return (
       <div className="pt-20 text-center">
-        <p className="text-5xl">🎉</p>
-        <h1 className="mt-4 text-2xl font-bold">{done > 0 ? "Session terminée" : "Rien à réviser"}</h1>
-        {done > 0 && <p className="mt-1 text-muted">{done} révision{done > 1 ? "s" : ""} effectuée{done > 1 ? "s" : ""}</p>}
+        <p className="text-5xl">✅</p>
+        <h1 className="mt-4 text-2xl font-bold">Session du jour terminée</h1>
+        <p className="mt-1 text-muted">Tu as déjà fait tes {clock(budgetMs).split(":")[0]} minutes aujourd’hui.</p>
         <div className="mt-6 flex flex-col items-center gap-3">
-          <Link href="/" className="btn inline-block bg-sky-600 px-8">Retour</Link>
-          {!free && <Link href={`/review?${q}`} className="text-sm text-sky-600 underline">Réviser quand même (mode libre)</Link>}
+          <button
+            onClick={() => {
+              extraRef.current += EXTRA_MS;
+              persist();
+              setReload((n) => n + 1);
+              setPhase("loading");
+            }}
+            className="btn bg-sky-600 px-8"
+          >
+            +5 minutes
+          </button>
+          <Link href="/review?mode=focus" className="text-sm text-sky-600 underline">S’entraîner sur mes points faibles</Link>
+          <Link href="/" className="text-sm text-muted">Retour</Link>
         </div>
       </div>
     );
   }
 
+  if (phase === "checkpoint" || phase === "done") {
+    const s = stats;
+    const left = leftDue;
+    const rate = s.done ? Math.round((s.correct / s.done) * 100) : 0;
+    return (
+      <div className="pt-20 text-center">
+        <p className="text-5xl">{phase === "done" ? "🎉" : "💪"}</p>
+        <h1 className="mt-4 text-2xl font-bold">
+          {phase === "checkpoint" ? `${s.done} cartes déjà !` : s.done > 0 ? "Session terminée" : mode === "daily" ? "Rien à réviser" : "Aucune carte ici"}
+        </h1>
+        {s.done > 0 && (
+          <p className="mt-1 text-muted">
+            {s.done} carte{s.done > 1 ? "s" : ""} · {rate} % de réussite{s.newLearned ? ` · ${s.newLearned} nouvelle${s.newLearned > 1 ? "s" : ""}` : ""}
+            {mode === "daily" ? ` · ${clock(spentMs - cfg.startSpentMs)}` : ""}
+          </p>
+        )}
+        {mode === "daily" && left > 0 && <p className="mt-1 text-sm text-muted">{left} carte{left > 1 ? "s" : ""} encore due{left > 1 ? "s" : ""} : les plus fragiles ont été faites en premier, le reste t’attend demain.</p>}
+        <div className="mt-6 flex flex-col items-center gap-3">
+          {phase === "checkpoint" ? (
+            <>
+              <button onClick={advance} className="btn bg-sky-600 px-8">Continuer</button>
+              <Link href="/" className="text-sm text-muted">Terminer</Link>
+            </>
+          ) : (
+            <>
+              <Link href="/" className="btn inline-block bg-sky-600 px-8">Retour</Link>
+              {mode === "daily" && <Link href="/review?mode=focus" className="text-sm text-sky-600 underline">S’entraîner sur mes points faibles</Link>}
+            </>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  if (!item) return null;
+
+  // ----- carte en cours -----
   const { card, note } = item;
   const m = note.mathematica;
   const cloze = note.type === "cloze";
@@ -147,62 +381,85 @@ function ReviewInner() {
   const answer = flipped ? note.front : note.back;
   const isTyped = note.type === "typed";
   const ok = isTyped && revealed && norm(typed) === norm(note.back);
+  const remainingMs = Math.max(0, budgetMs - spentMs);
 
   return (
     <div className="flex min-h-[calc(100dvh-2rem)] flex-col">
       <header className="flex items-center justify-between text-sm text-muted">
         <Link href="/" className="py-2">✕ Quitter</Link>
-        {free && <span className="rounded-full bg-border px-2 py-0.5 text-xs">Mode libre</span>}
+        {mode === "daily" ? (
+          <span className={`font-mono text-base font-semibold ${timeUp ? "text-orange-600" : ""}`}>{clock(remainingMs)}</span>
+        ) : (
+          <span className="rounded-full bg-border px-2 py-0.5 text-xs">Entraînement · {doneCount}</span>
+        )}
         <span className="flex items-center gap-4">
-          {last && <button onClick={undo} disabled={busy} className="py-2 text-sky-600">↶ Annuler</button>}
+          {mode === "daily" && <button onClick={() => setPaused(true)} className="py-2" aria-label="Pause">⏸</button>}
+          {canUndo && <button onClick={undo} disabled={busy} className="py-2 text-sky-600">↶</button>}
           <Link href={`/edit?id=${note.id}`} className="py-2" aria-label="Modifier la carte">✎</Link>
-          <span>{queue.length} restante{queue.length > 1 ? "s" : ""}</span>
         </span>
       </header>
-
-      <div className="flex flex-1 flex-col justify-center gap-4 py-6" onClick={() => !revealed && !isTyped && reveal()}>
-        <div className="rounded-2xl border border-border bg-card p-5 text-xl leading-relaxed">
-          {cloze ? <MathText text={note.front} mathematica={m} active={card.ord} reveal={revealed} /> : <MathText text={question} mathematica={m} />}
+      {mode === "daily" && budgetMs > 0 && (
+        <div className="h-1 overflow-hidden rounded-full bg-border">
+          <div className={`h-full ${timeUp ? "bg-orange-500" : "bg-sky-600"}`} style={{ width: `${Math.min(100, (spentMs / budgetMs) * 100)}%` }} />
         </div>
+      )}
+      {timeUp && <p className="mt-2 rounded-lg bg-orange-500/15 px-3 py-1.5 text-center text-sm text-orange-700 dark:text-orange-300">Temps écoulé : termine cette carte, la session s’arrêtera ensuite.</p>}
+      {notice && !timeUp && doneCount === 0 && <p className="mt-2 rounded-lg bg-orange-500/15 px-3 py-1.5 text-center text-sm text-orange-700 dark:text-orange-300">{notice}</p>}
 
-        {isTyped && !revealed && (
-          <form onSubmit={(e) => { e.preventDefault(); reveal(); }} className="flex gap-2">
-            <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Ta réponse…" autoCapitalize="off" autoCorrect="off" className="field" />
-            <button className="btn bg-sky-600">OK</button>
-          </form>
-        )}
+      {paused ? (
+        <div className="flex flex-1 flex-col items-center justify-center gap-4">
+          <p className="text-5xl">⏸</p>
+          <p className="text-muted">Chrono en pause</p>
+          <button onClick={() => setPaused(false)} className="btn bg-sky-600 px-10">Reprendre</button>
+        </div>
+      ) : (
+        <>
+          <div className="flex flex-1 flex-col justify-center gap-4 py-6" onClick={() => !revealed && !isTyped && reveal()}>
+            <p className="text-center text-xs text-muted">{item.deckName.replaceAll(SEP, " › ")}</p>
+            <div className="rounded-2xl border border-border bg-card p-5 text-xl leading-relaxed">
+              {cloze ? <MathText text={note.front} mathematica={m} active={card.ord} reveal={revealed} /> : <MathText text={question} mathematica={m} />}
+            </div>
 
-        {revealed && (
-          <>
-            {isTyped && (
-              <p className={`rounded-xl px-4 py-2 text-center ${ok ? "bg-green-600/15 text-green-700 dark:text-green-400" : "bg-red-600/15 text-red-700 dark:text-red-400"}`}>
-                {ok ? "✓ Correct" : `✗ Ta réponse : ${typed || "(vide)"}`}
-              </p>
+            {isTyped && !revealed && (
+              <form onSubmit={(e) => { e.preventDefault(); reveal(); }} className="flex gap-2">
+                <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Ta réponse…" autoCapitalize="off" autoCorrect="off" className="field" />
+                <button className="btn bg-sky-600">OK</button>
+              </form>
             )}
-            {(cloze ? note.back : true) && (
-              <div className="rounded-2xl border border-border bg-card p-5 text-xl leading-relaxed">
-                <MathText text={cloze ? note.back : answer || "—"} mathematica={m} />
+
+            {revealed && (
+              <>
+                {isTyped && (
+                  <p className={`rounded-xl px-4 py-2 text-center ${ok ? "bg-green-600/15 text-green-700 dark:text-green-400" : "bg-red-600/15 text-red-700 dark:text-red-400"}`}>
+                    {ok ? "✓ Correct" : `✗ Ta réponse : ${typed || "(vide)"}`}
+                  </p>
+                )}
+                {(cloze ? note.back : true) && (
+                  <div className="rounded-2xl border border-border bg-card p-5 text-xl leading-relaxed">
+                    <MathText text={cloze ? note.back : answer || "—"} mathematica={m} />
+                  </div>
+                )}
+              </>
+            )}
+            {note.tags.length > 0 && <p className="text-center text-xs text-muted">{note.tags.map((t) => `#${t}`).join("  ")}</p>}
+          </div>
+
+          <div className="pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+            {!revealed ? (
+              !isTyped && <button onClick={reveal} className="btn w-full bg-sky-600 py-4">Afficher la réponse</button>
+            ) : (
+              <div className="grid grid-cols-4 gap-2">
+                {GRADES.map(({ grade: g, label, style }) => (
+                  <button key={g} onClick={() => grade(g)} disabled={busy} className={`btn flex flex-col items-center px-1 py-3 text-sm ${style}`}>
+                    <span className="text-xs opacity-80">{intervals?.[g] ?? " "}</span>
+                    {label}
+                  </button>
+                ))}
               </div>
             )}
-          </>
-        )}
-        {note.tags.length > 0 && <p className="text-center text-xs text-muted">{note.tags.map((t) => `#${t}`).join("  ")}</p>}
-      </div>
-
-      <div className="pb-[max(0.5rem,env(safe-area-inset-bottom))]">
-        {!revealed ? (
-          !isTyped && <button onClick={reveal} className="btn w-full bg-sky-600 py-4">Afficher la réponse</button>
-        ) : (
-          <div className="grid grid-cols-4 gap-2">
-            {GRADES.map(({ grade: g, label, style }) => (
-              <button key={g} onClick={() => grade(g)} disabled={busy} className={`btn flex flex-col items-center px-1 py-3 text-sm ${style}`}>
-                <span className="text-xs opacity-80">{free ? " " : intervals?.[g]}</span>
-                {label}
-              </button>
-            ))}
           </div>
-        )}
-      </div>
+        </>
+      )}
     </div>
   );
 }

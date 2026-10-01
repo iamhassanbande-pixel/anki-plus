@@ -114,7 +114,7 @@ export function NoteForm({ note, onSaved }: { note?: Note; onSaved?: () => void 
   return (
     <form onSubmit={save} className="space-y-4">
       <select value={current ?? ""} onChange={(e) => setDeckId(Number(e.target.value))} className="field">
-        {decks.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+        {decks.map((d) => <option key={d.id} value={d.id}>{d.name.replaceAll("::", " › ")}</option>)}
       </select>
 
       <div className="flex gap-2">

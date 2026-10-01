@@ -1,7 +1,6 @@
-import { fsrs, generatorParameters, Rating, State, type Grade } from "ts-fsrs";
+import { fsrs, generatorParameters, Rating, State, type FSRS, type Grade } from "ts-fsrs";
 import { db, type CardRec } from "./db";
-
-const scheduler = fsrs(generatorParameters({ enable_fuzz: true }));
+import { DEFAULT_SETTINGS } from "./settings";
 
 export const GRADES: { grade: Grade; label: string; style: string }[] = [
   { grade: Rating.Again, label: "À revoir", style: "bg-red-600 hover:bg-red-500" },
@@ -10,33 +9,102 @@ export const GRADES: { grade: Grade; label: string; style: string }[] = [
   { grade: Rating.Easy, label: "Facile", style: "bg-sky-600 hover:bg-sky-500" },
 ];
 
+// Le fuzz et l'échéance sont gérés ici (lissage de charge), pas par ts-fsrs.
+const cache = new Map<number, FSRS>();
+function scheduler(retention: number): FSRS {
+  const key = Math.round(retention * 1000);
+  let s = cache.get(key);
+  if (!s) {
+    s = fsrs(generatorParameters({ request_retention: key / 1000, enable_fuzz: false }));
+    cache.set(key, s);
+  }
+  return s;
+}
+
+export const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+export const addDays = (d: Date, n: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n, d.getHours(), d.getMinutes());
+
+/** Probabilité de se souvenir de la carte maintenant (0 pour une carte jamais vue). */
+export function retrievability(card: CardRec, now = new Date(), retention = DEFAULT_SETTINGS.retention): number {
+  if (card.fsrs.state === State.New || card.fsrs.reps === 0) return 0;
+  return scheduler(retention).get_retrievability(card.fsrs, now, false);
+}
+
 export function formatInterval(from: Date, to: Date): string {
   const min = Math.max(1, Math.round((to.getTime() - from.getTime()) / 60000));
   if (min < 60) return `${min} min`;
   const h = Math.round(min / 60);
   if (h < 24) return `${h} h`;
-  const d = Math.round(h / 24);
+  return formatDays(Math.round(h / 24));
+}
+
+export function formatDays(d: number): string {
   if (d < 30) return `${d} j`;
   if (d < 365) return `${(d / 30).toFixed(1).replace(/\.0$/, "")} mois`;
   return `${(d / 365).toFixed(1).replace(/\.0$/, "")} an`;
 }
 
 /** Intervalle prévu pour chacune des 4 réponses. */
-export function previewIntervals(card: CardRec, now = new Date()): Record<Grade, string> {
-  const rec = scheduler.repeat(card.fsrs, now);
+export function previewIntervals(card: CardRec, now = new Date(), retention = DEFAULT_SETTINGS.retention): Record<Grade, string> {
+  const rec = scheduler(retention).repeat(card.fsrs, now);
   const out = {} as Record<Grade, string>;
-  for (const { grade } of GRADES) out[grade] = formatInterval(now, rec[grade].card.due);
+  for (const { grade } of GRADES) {
+    const next = rec[grade].card;
+    out[grade] = next.state === State.Review && next.scheduled_days >= 1 ? formatDays(next.scheduled_days) : formatInterval(now, next.due);
+  }
   return out;
 }
 
+/** Plage de jours autorisée autour d'un intervalle (même règle que Anki / FSRS). */
+export function fuzzRange(interval: number, maxInterval = 36500): [number, number] {
+  if (interval < 2.5) return [Math.round(interval), Math.round(interval)];
+  const ranges = [
+    { start: 2.5, end: 7, factor: 0.15 },
+    { start: 7, end: 20, factor: 0.1 },
+    { start: 20, end: Infinity, factor: 0.05 },
+  ];
+  let delta = 1;
+  for (const r of ranges) delta += r.factor * Math.max(Math.min(interval, r.end) - r.start, 0);
+  const hi = Math.min(Math.round(interval + delta), maxInterval);
+  const lo = Math.min(Math.max(2, Math.round(interval - delta)), hi);
+  return [lo, hi];
+}
+
+/** Parmi les jours autorisés, le moins chargé en révisions (à égalité : le plus proche de l'intervalle idéal). */
+async function lightestDay(interval: number, now: Date): Promise<number> {
+  const [lo, hi] = fuzzRange(interval);
+  if (lo === hi) return lo;
+  let best = lo;
+  let bestLoad = Infinity;
+  for (let d = lo; d <= hi; d++) {
+    const from = startOfDay(addDays(now, d));
+    const to = startOfDay(addDays(now, d + 1));
+    const load = await db.cards.where("due").between(from, to, true, false).count();
+    if (load < bestLoad || (load === bestLoad && Math.abs(d - interval) < Math.abs(best - interval))) {
+      best = d;
+      bestLoad = load;
+    }
+  }
+  return best;
+}
+
 /** Applique une réponse, enregistre la carte et l'historique. */
-export async function reviewCard(card: CardRec, grade: Grade, durationMs: number): Promise<{ card: CardRec; reviewId: number }> {
+export async function reviewCard(
+  card: CardRec,
+  grade: Grade,
+  durationMs: number,
+  retention = DEFAULT_SETTINGS.retention,
+): Promise<{ card: CardRec; reviewId: number }> {
   const now = new Date();
-  const { card: next } = scheduler.next(card.fsrs, now, grade);
-  const updated: CardRec = { ...card, fsrs: next, due: next.due };
+  const { card: next } = scheduler(retention).next(card.fsrs, now, grade);
+  // Une carte à long terme est due dès le début du jour choisi : la révision du matin la trouve.
+  if (next.state === State.Review && next.scheduled_days >= 1) {
+    next.due = startOfDay(addDays(now, await lightestDay(next.scheduled_days, now)));
+  }
+  const updated: CardRec = { ...card, fsrs: next, due: next.due, lastRating: grade };
   const reviewId = await db.transaction("rw", db.cards, db.reviews, async () => {
     await db.cards.put(updated);
-    return db.reviews.add({ cardId: card.id, rating: grade, reviewedAt: now, durationMs } as never);
+    return db.reviews.add({ cardId: card.id, rating: grade, reviewedAt: now, durationMs, state: card.fsrs.state } as never);
   });
   return { card: updated, reviewId };
 }

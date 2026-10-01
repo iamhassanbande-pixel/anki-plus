@@ -1,18 +1,20 @@
-import { db, parseTags, createNote } from "./db";
+import { db, parseTags, createNote, ensureDeckPath } from "./db";
 
 // ---------- sauvegarde JSON ----------
 
-const BACKUP_VERSION = 2;
+// La v2 (sans réglages) reste importable.
+const BACKUP_VERSION = 3;
 
 export async function exportBackup(): Promise<string> {
-  const [decks, notes, cards, reviews, images] = await Promise.all([
+  const [decks, notes, cards, reviews, images, settings] = await Promise.all([
     db.decks.toArray(),
     db.notes.toArray(),
     db.cards.toArray(),
     db.reviews.toArray(),
     db.images.toArray(),
+    db.settings.toArray(),
   ]);
-  return JSON.stringify({ app: "anki-plus", version: BACKUP_VERSION, exportedAt: new Date().toISOString(), decks, notes, cards, reviews, images });
+  return JSON.stringify({ app: "anki-plus", version: BACKUP_VERSION, exportedAt: new Date().toISOString(), decks, notes, cards, reviews, images, settings });
 }
 
 const toDate = (v: unknown) => new Date(v as string);
@@ -20,7 +22,7 @@ const toDate = (v: unknown) => new Date(v as string);
 /** Remplace TOUTES les données par celles de la sauvegarde. */
 export async function importBackup(json: string): Promise<{ notes: number; cards: number }> {
   const b = JSON.parse(json);
-  if (b?.app !== "anki-plus" || b.version !== BACKUP_VERSION) throw new Error("Ce fichier n’est pas une sauvegarde Anki+ valide.");
+  if (b?.app !== "anki-plus" || ![2, BACKUP_VERSION].includes(b.version)) throw new Error("Ce fichier n’est pas une sauvegarde Anki+ valide.");
   const decks = b.decks.map((d: Record<string, unknown>) => ({ ...d, createdAt: toDate(d.createdAt) }));
   const notes = b.notes.map((n: Record<string, unknown>) => ({ ...n, createdAt: toDate(n.createdAt) }));
   const cards = b.cards.map((c: { fsrs: Record<string, unknown> } & Record<string, unknown>) => ({
@@ -30,8 +32,9 @@ export async function importBackup(json: string): Promise<{ notes: number; cards
     fsrs: { ...c.fsrs, due: toDate(c.fsrs.due), last_review: c.fsrs.last_review ? toDate(c.fsrs.last_review) : undefined },
   }));
   const reviews = b.reviews.map((r: Record<string, unknown>) => ({ ...r, reviewedAt: toDate(r.reviewedAt) }));
-  await db.transaction("rw", [db.decks, db.notes, db.cards, db.reviews, db.images], async () => {
-    await Promise.all([db.decks.clear(), db.notes.clear(), db.cards.clear(), db.reviews.clear(), db.images.clear()]);
+  await db.transaction("rw", [db.decks, db.notes, db.cards, db.reviews, db.images, db.settings], async () => {
+    await Promise.all([db.decks.clear(), db.notes.clear(), db.cards.clear(), db.reviews.clear(), db.images.clear(), db.settings.clear()]);
+    if (b.settings) await db.settings.bulkAdd(b.settings);
     await db.decks.bulkAdd(decks);
     await db.notes.bulkAdd(notes);
     await db.cards.bulkAdd(cards);
@@ -128,15 +131,10 @@ export function parseAnkiText(text: string): AnkiRow[] {
   return rows;
 }
 
-async function deckIdByName(name: string): Promise<number> {
-  const existing = await db.decks.where("name").equals(name).first();
-  return existing ? existing.id : ((await db.decks.add({ name, createdAt: new Date() } as never)) as number);
-}
-
 /** Crée les notes. Le paquet de la ligne (colonne deck) l'emporte sur `defaultDeckId`. */
 export async function importRows(rows: AnkiRow[], defaultDeckId: number, mathematica: boolean): Promise<number> {
   for (const r of rows) {
-    const deckId = r.deck ? await deckIdByName(r.deck.replace(/\s*\/\s*/g, "::")) : defaultDeckId;
+    const deckId = r.deck ? await ensureDeckPath(r.deck.replace(/\s*\/\s*/g, "::")) : defaultDeckId;
     await createNote({ deckId, type: "basic", front: r.front, back: r.back, tags: r.tags, mathematica });
   }
   return rows.length;

@@ -41,6 +41,8 @@ export interface CardRec {
   /** Copie de fsrs.due, indexée pour les requêtes. */
   due: Date;
   fsrs: FsrsCard;
+  /** Dernière réponse donnée (1 = À revoir … 4 = Facile). */
+  lastRating?: Grade;
 }
 
 export interface ImageRec {
@@ -55,6 +57,13 @@ export interface ReviewRec {
   rating: Grade;
   reviewedAt: Date;
   durationMs: number;
+  /** État FSRS de la carte avant la réponse (0 = nouvelle). Absent des anciennes entrées. */
+  state?: number;
+}
+
+export interface SettingRec {
+  key: string;
+  value: unknown;
 }
 
 export type NoteInput = Pick<Note, "deckId" | "type" | "front" | "back" | "tags" | "mathematica">;
@@ -72,6 +81,7 @@ class AppDB extends Dexie {
   cards!: EntityTable<CardRec, "id">;
   reviews!: EntityTable<ReviewRec, "id">;
   images!: EntityTable<ImageRec, "id">;
+  settings!: EntityTable<SettingRec, "key">;
 
   constructor() {
     super("anki-plus");
@@ -104,6 +114,31 @@ class AppDB extends Dexie {
             createdAt: c.createdAt,
           });
           await cards.put({ id: c.id, deckId: c.deckId, createdAt: c.createdAt, due: c.due, fsrs: c.fsrs, noteId, ord: cloze[0] ?? 0 });
+        }
+      });
+    // v3 : réglages ; tous les dossiers parents existent réellement.
+    this.version(3)
+      .stores({
+        decks: "++id, name",
+        notes: "++id, deckId, *tags",
+        cards: "++id, noteId, deckId, due",
+        reviews: "++id, cardId, reviewedAt",
+        images: "++id",
+        settings: "key",
+      })
+      .upgrade(async (tx) => {
+        const decks = tx.table("decks");
+        const all = await decks.toArray();
+        const names = new Set<string>(all.map((d) => d.name));
+        for (const d of all) {
+          const parts = d.name.split("::");
+          for (let i = 1; i < parts.length; i++) {
+            const parent = parts.slice(0, i).join("::");
+            if (!names.has(parent)) {
+              names.add(parent);
+              await decks.add({ name: parent, createdAt: new Date() });
+            }
+          }
         }
       });
   }
@@ -185,6 +220,46 @@ export async function deleteDeck(id: number) {
     await db.decks.delete(id);
   });
   await gcImages();
+}
+
+// ---------- dossiers ----------
+
+export const SEP = "::";
+
+/** Crée le dossier et tous ses parents manquants ; renvoie l'id du dossier. */
+export async function ensureDeckPath(path: string): Promise<number> {
+  const parts = path.split(SEP).map((s) => s.trim()).filter(Boolean);
+  let id = 0;
+  for (let i = 1; i <= parts.length; i++) {
+    const name = parts.slice(0, i).join(SEP);
+    const existing = await db.decks.where("name").equals(name).first();
+    id = existing ? existing.id : ((await db.decks.add({ name, createdAt: new Date() } as never)) as number);
+  }
+  return id;
+}
+
+const inFolder = (name: string, path: string) => name === path || name.startsWith(path + SEP);
+
+/** Renomme le dernier segment du chemin, sous-dossiers compris. */
+export async function renameFolder(path: string, newName: string) {
+  const clean = newName.replaceAll(SEP, ":").trim();
+  if (!clean) return;
+  const parts = path.split(SEP);
+  parts[parts.length - 1] = clean;
+  const newPath = parts.join(SEP);
+  if (newPath === path) return;
+  await db.transaction("rw", db.decks, async () => {
+    if (await db.decks.filter((d) => inFolder(d.name, newPath)).first()) throw new Error("Ce nom existe déjà.");
+    for (const d of await db.decks.filter((x) => inFolder(x.name, path)).toArray()) {
+      await db.decks.update(d.id, { name: newPath + d.name.slice(path.length) });
+    }
+  });
+}
+
+/** Supprime le dossier, ses sous-dossiers et toutes leurs cartes. */
+export async function deleteFolder(path: string) {
+  const decks = (await db.decks.filter((d) => inFolder(d.name, path)).toArray()).sort((a, b) => b.name.length - a.name.length);
+  for (const d of decks) await deleteDeck(d.id);
 }
 
 export async function findDuplicate(front: string, excludeId?: number) {

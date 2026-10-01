@@ -1,99 +1,211 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
-import { db, deleteDeck } from "@/lib/db";
+import { db, deleteFolder, ensureDeckPath, renameFolder, SEP } from "@/lib/db";
+import { buildTree, visibleRows, type DeckCounts, type FolderNode } from "@/lib/folders";
+import { medianCardMs, planStats } from "@/lib/session";
+import { loadDaily, loadSettings } from "@/lib/settings";
+import { State, startOfDay } from "@/lib/scheduler";
+
+function readExpanded(): Set<string> {
+  try {
+    return new Set(JSON.parse(localStorage.getItem("expanded") ?? "[]"));
+  } catch {
+    return new Set();
+  }
+}
+
+const minutes = (ms: number) => Math.max(0, Math.ceil(ms / 60000));
 
 export default function Home() {
   const [name, setName] = useState("");
+  const [expanded, setExpanded] = useState<Set<string>>(() => (typeof window === "undefined" ? new Set() : readExpanded()));
+  const [menu, setMenu] = useState<string | null>(null);
+
   const data = useLiveQuery(async () => {
-    const [decks, cards, notes] = await Promise.all([db.decks.orderBy("name").toArray(), db.cards.toArray(), db.notes.toArray()]);
+    const [decks, cards, notes, settings, daily] = await Promise.all([
+      db.decks.toArray(),
+      db.cards.toArray(),
+      db.notes.toArray(),
+      loadSettings(),
+      loadDaily(),
+    ]);
     const now = new Date();
-    const stats = new Map<number, { total: number; due: number }>();
+    const todayStart = startOfDay(now);
+    const reviewsToday = await db.reviews.where("reviewedAt").aboveOrEqual(todayStart).toArray();
+    const recent = await db.reviews.orderBy("reviewedAt").reverse().limit(200).toArray();
+
+    const counts = new Map<number, DeckCounts>();
     const tags = new Map<string, number>();
     const noteTags = new Map(notes.map((n) => [n.id, n.tags]));
     for (const c of cards) {
-      const s = stats.get(c.deckId) ?? { total: 0, due: 0 };
+      const s = counts.get(c.deckId) ?? { total: 0, due: 0 };
       s.total++;
-      const isDue = c.due <= now;
-      if (isDue) {
+      if (c.fsrs.state !== State.New && c.due <= now) {
         s.due++;
         for (const t of noteTags.get(c.noteId) ?? []) tags.set(t, (tags.get(t) ?? 0) + 1);
       }
-      stats.set(c.deckId, s);
+      counts.set(c.deckId, s);
     }
     for (const n of notes) for (const t of n.tags) if (!tags.has(t)) tags.set(t, 0);
-    return { decks, stats, tags: [...tags.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])), due: cards.filter((c) => c.due <= now).length };
+
+    const budgetMs = settings.dailyMinutes * 60_000 + daily.extraMs;
+    const remainingMs = Math.max(0, budgetMs - daily.spentMs);
+    const plan = planStats(cards, {
+      now,
+      newDoneToday: reviewsToday.filter((r) => r.state === State.New).length,
+      newPerDay: settings.newPerDay,
+      remainingMs,
+      avgMs: medianCardMs(recent.map((r) => r.durationMs)),
+    });
+    return {
+      decks,
+      counts,
+      plan,
+      remainingMs,
+      budgetMs,
+      spentMs: daily.spentMs,
+      doneToday: reviewsToday.length,
+      tags: [...tags.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])),
+    };
   }, []);
 
-  async function createDeck(e: React.FormEvent) {
+  const tree = useMemo(() => (data ? buildTree(data.decks, data.counts) : []), [data]);
+  const rows = useMemo(() => visibleRows(tree, expanded), [tree, expanded]);
+
+  function toggle(path: string) {
+    const next = new Set(expanded);
+    if (!next.delete(path)) next.add(path);
+    setExpanded(next);
+    try { localStorage.setItem("expanded", JSON.stringify([...next])); } catch {}
+  }
+
+  async function createRoot(e: React.FormEvent) {
     e.preventDefault();
-    const n = name.trim();
-    if (!n) return;
-    await db.decks.add({ name: n, createdAt: new Date() } as never);
+    if (!name.trim()) return;
+    await ensureDeckPath(name);
     setName("");
   }
 
-  async function removeDeck(id: number, label: string) {
-    if (!confirm(`Supprimer « ${label} » et toutes ses cartes ?`)) return;
-    await deleteDeck(id);
+  async function addChild(n: FolderNode) {
+    const child = prompt(`Nouveau sous-dossier dans « ${n.path.replaceAll(SEP, " › ")} »`)?.trim();
+    if (!child) return;
+    await ensureDeckPath(`${n.path}${SEP}${child.replaceAll(SEP, ":")}`);
+    if (!expanded.has(n.path)) toggle(n.path);
+    setMenu(null);
+  }
+
+  async function rename(n: FolderNode) {
+    const next = prompt("Nouveau nom", n.name)?.trim();
+    if (!next) return;
+    try { await renameFolder(n.path, next); } catch (e) { alert(e instanceof Error ? e.message : "Échec"); }
+    setMenu(null);
+  }
+
+  async function remove(n: FolderNode) {
+    if (!confirm(`Supprimer « ${n.path.replaceAll(SEP, " › ")} », ses sous-dossiers et ${n.total} carte(s) ?`)) return;
+    await deleteFolder(n.path);
+    setMenu(null);
   }
 
   if (!data) return <p className="pt-10 text-center text-muted">Chargement…</p>;
 
+  const { plan } = data;
+  const finished = data.remainingMs === 0;
+  const workLeft = plan.dueReviews + plan.dueLearning + plan.newToday;
+
   return (
     <div className="space-y-6">
-      <header className="pt-4 text-center">
-        <h1 className="text-2xl font-bold">Révisions du jour</h1>
-        <p className="mt-2 text-6xl font-extrabold text-sky-600">{data.due}</p>
-        <p className="text-muted">carte{data.due > 1 ? "s" : ""} à réviser</p>
-        <Link href="/review" aria-disabled={data.due === 0} className={`btn mt-4 inline-block bg-sky-600 px-10 ${data.due === 0 ? "pointer-events-none opacity-40" : ""}`}>
-          Commencer
-        </Link>
-        <div className="mt-3">
-          <Link href="/review?free=1" className="text-sm text-sky-600 underline">Réviser librement (hors planning)</Link>
-        </div>
+      <header className="flex items-center justify-between pt-2">
+        <h1 className="text-2xl font-bold">Anki+</h1>
+        <Link href="/settings" aria-label="Réglages" className="p-2 text-xl">⚙️</Link>
       </header>
+
+      <section className="rounded-2xl border border-border bg-card p-5 text-center">
+        <p className="text-sm font-medium uppercase tracking-wide text-muted">Session du jour · {minutes(data.budgetMs)} min</p>
+        {finished ? (
+          <>
+            <p className="mt-2 text-4xl">✅</p>
+            <p className="mt-1 font-semibold">Session du jour terminée</p>
+            <p className="text-sm text-muted">{data.doneToday} cartes · {minutes(data.spentMs)} min</p>
+          </>
+        ) : (
+          <>
+            <p className="mt-2 text-6xl font-extrabold text-sky-600">{plan.dueReviews + plan.dueLearning}</p>
+            <p className="text-muted">à réviser{plan.newToday > 0 ? ` + ${plan.newToday} nouvelle${plan.newToday > 1 ? "s" : ""}` : ""}</p>
+            <p className="mt-1 text-sm text-muted">
+              Il reste {minutes(data.remainingMs)} min (≈ {plan.capacity} cartes à ton rythme)
+            </p>
+            {plan.dueReviews + plan.dueLearning > plan.capacity && (
+              <p className="mt-2 text-sm text-orange-600">
+                Plus de cartes dues que de temps : les plus fragiles passent en premier{plan.newSuspended ? ", nouvelles cartes suspendues" : ""}.
+              </p>
+            )}
+          </>
+        )}
+        <Link
+          href="/review"
+          aria-disabled={!finished && workLeft === 0}
+          className={`btn mt-4 inline-block bg-sky-600 px-10 ${!finished && workLeft === 0 ? "pointer-events-none opacity-40" : ""}`}
+        >
+          {finished ? "Continuer quand même" : "Commencer"}
+        </Link>
+      </section>
+
+      <section className="space-y-2">
+        <h2 className="text-sm font-semibold uppercase tracking-wide text-muted">Dossiers</h2>
+        <p className="text-xs text-muted">Touche un dossier pour t’entraîner dessus (80 % de points faibles).</p>
+        {rows.length === 0 && <p className="text-muted">Crée ton premier dossier (ex : « École::Maths::Chapitre 1 »).</p>}
+        {rows.map((n) => {
+          const open = expanded.has(n.path);
+          return (
+            <div key={n.path} style={{ marginLeft: n.depth * 14 }} className="rounded-xl border border-border bg-card">
+              <div className="flex items-center gap-1 p-2">
+                <button onClick={() => toggle(n.path)} aria-label={open ? "Replier" : "Déplier"} className={`w-8 shrink-0 py-2 text-muted ${n.children.length ? "" : "invisible"}`}>
+                  {open ? "▾" : "▸"}
+                </button>
+                {n.deck ? (
+                  <Link href={`/review?mode=focus&deck=${n.deck.id}`} className="min-w-0 flex-1 py-1">
+                    <p className="truncate font-medium">{n.name}</p>
+                    <p className="text-xs text-muted">{n.total} carte{n.total > 1 ? "s" : ""}</p>
+                  </Link>
+                ) : (
+                  <div className="min-w-0 flex-1 py-1"><p className="truncate font-medium">{n.name}</p></div>
+                )}
+                <span className={`rounded-full px-2.5 py-0.5 text-sm font-semibold ${n.due ? "bg-sky-600 text-white" : "bg-border text-muted"}`}>{n.due}</span>
+                <button onClick={() => setMenu(menu === n.path ? null : n.path)} aria-label="Actions" className="px-2 py-2 text-muted">⋯</button>
+              </div>
+              {menu === n.path && (
+                <div className="flex flex-wrap gap-x-4 gap-y-1 border-t border-border px-3 py-2 text-sm">
+                  {n.deck && <Link href={`/review?deck=${n.deck.id}`} className="text-sky-600">Révisions dues (chrono)</Link>}
+                  <button onClick={() => addChild(n)} className="text-sky-600">+ Sous-dossier</button>
+                  <button onClick={() => rename(n)} className="text-sky-600">Renommer</button>
+                  <button onClick={() => remove(n)} className="ml-auto text-red-600">Supprimer</button>
+                </div>
+              )}
+            </div>
+          );
+        })}
+        <form onSubmit={createRoot} className="flex gap-2 pt-2">
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Nouveau dossier…  École::Maths::Chap. 1" className="field" />
+          <button className="btn bg-sky-600">+</button>
+        </form>
+      </section>
 
       {data.tags.length > 0 && (
         <section className="space-y-2">
-          <h2 className="text-sm font-semibold uppercase tracking-wide text-muted">Réviser par tag</h2>
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-muted">Par tag</h2>
           <div className="flex flex-wrap gap-2">
             {data.tags.map(([t, n]) => (
-              <Link key={t} href={`/review?tag=${encodeURIComponent(t)}`} className="rounded-full border border-border bg-card px-3 py-1 text-sm">
+              <Link key={t} href={`/review?mode=focus&tag=${encodeURIComponent(t)}`} className="rounded-full border border-border bg-card px-3 py-1 text-sm">
                 #{t} <span className={n ? "font-semibold text-sky-600" : "text-muted"}>{n}</span>
               </Link>
             ))}
           </div>
         </section>
       )}
-
-      <section className="space-y-2">
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-muted">Paquets</h2>
-        {data.decks.length === 0 && <p className="text-muted">Crée ton premier paquet (ex : « Maths::Analyse »).</p>}
-        {data.decks.map((d) => {
-          const s = data.stats.get(d.id) ?? { total: 0, due: 0 };
-          const parent = d.name.includes("::") ? d.name.slice(0, d.name.lastIndexOf("::")) : null;
-          const indented = parent !== null && data.decks.some((x) => x.name === parent);
-          const depth = indented ? d.name.split("::").length - 1 : 0;
-          const label = indented ? d.name.split("::").pop() : d.name;
-          return (
-            <div key={d.id} style={{ marginLeft: depth * 16 }} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3">
-              <Link href={`/review?deck=${d.id}`} className="min-w-0 flex-1">
-                <p className="truncate font-medium">{label}</p>
-                <p className="text-sm text-muted">{s.total} cartes</p>
-              </Link>
-              <span className={`rounded-full px-2.5 py-0.5 text-sm font-semibold ${s.due ? "bg-sky-600 text-white" : "bg-border text-muted"}`}>{s.due}</span>
-              <button onClick={() => removeDeck(d.id, d.name)} aria-label={`Supprimer ${d.name}`} className="px-1 text-muted hover:text-red-600">✕</button>
-            </div>
-          );
-        })}
-        <form onSubmit={createDeck} className="flex gap-2 pt-2">
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Nouveau paquet…  Maths::Algèbre" className="field" />
-          <button className="btn bg-sky-600">+</button>
-        </form>
-      </section>
     </div>
   );
 }
