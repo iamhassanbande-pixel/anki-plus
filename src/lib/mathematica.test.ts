@@ -1,0 +1,40 @@
+import { describe, expect, it } from "vitest";
+import { mathematicaToLatex as m } from "./mathematica";
+
+describe("mathematicaToLatex", () => {
+  it("fractions et puissances", () => {
+    expect(m("x^2 + 1")).toBe("x^{2} + 1");
+    expect(m("a/b")).toBe("\\frac{a}{b}");
+    expect(m("(x+1)^2")).toBe("\\left(x + 1\\right)^{2}");
+    expect(m("x^(n-1)")).toBe("x^{n - 1}");
+  });
+  it("racines, constantes, grec", () => {
+    expect(m("Sqrt[b^2 - 4 a c]")).toBe("\\sqrt{b^{2} - 4 a c}");
+    expect(m("2 Pi I")).toBe("2 \\pi i");
+    expect(m("\\[Alpha] + \\[Beta]")).toBe("\\alpha + \\beta");
+  });
+  it("formule du second degré", () => {
+    expect(m("(-b + Sqrt[b^2 - 4 a c])/(2 a)")).toBe("\\frac{-b + \\sqrt{b^{2} - 4 a c}}{2 a}");
+  });
+  it("analyse", () => {
+    expect(m("Integrate[x^2, {x, 0, 1}]")).toBe("\\int_{0}^{1} x^{2} \\, dx");
+    expect(m("Integrate[Sin[x], x]")).toBe("\\int \\sin\\left(x\\right) \\, dx");
+    expect(m("D[x^n, x] == n x^(n-1)")).toBe("\\frac{\\partial}{\\partial x} x^{n} = n x^{n - 1}");
+    expect(m("Sum[1/k^2, {k, 1, Infinity}] == Pi^2/6")).toBe("\\sum_{k=1}^{\\infty} \\frac{1}{k^{2}} = \\frac{\\pi^{2}}{6}");
+    expect(m("Limit[Sin[x]/x, x -> 0]")).toBe("\\lim_{x \\to 0} \\frac{\\sin\\left(x\\right)}{x}");
+  });
+  it("trig au carré, exp, matrices, fonctions inconnues", () => {
+    expect(m("Sin[x]^2 + Cos[x]^2 == 1")).toBe("\\sin^{2}\\left(x\\right) + \\cos^{2}\\left(x\\right) = 1");
+    expect(m("Exp[-x^2]")).toBe("e^{-x^{2}}");
+    expect(m("{{1, 2}, {3, 4}}")).toBe("\\begin{pmatrix} 1 & 2 \\\\ 3 & 4 \\end{pmatrix}");
+    expect(m("f[x, y]")).toBe("\\operatorname{f}\\left(x, y\\right)");
+  });
+  it("forme fonctionnelle", () => {
+    expect(m("Power[x, 2]")).toBe("x^{2}");
+    expect(m("Rational[1, 2]")).toBe("\\frac{1}{2}");
+  });
+  it("erreurs", () => {
+    expect(() => m("Sqrt[")).toThrow();
+    expect(() => m("x +")).toThrow();
+  });
+});
