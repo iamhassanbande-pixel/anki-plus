@@ -29,16 +29,24 @@ export function previewIntervals(card: CardRec, now = new Date()): Record<Grade,
   return out;
 }
 
-/** Applique une réponse, enregistre la carte et l'historique, renvoie la carte mise à jour. */
-export async function reviewCard(card: CardRec, grade: Grade, durationMs: number): Promise<CardRec> {
+/** Applique une réponse, enregistre la carte et l'historique. */
+export async function reviewCard(card: CardRec, grade: Grade, durationMs: number): Promise<{ card: CardRec; reviewId: number }> {
   const now = new Date();
   const { card: next } = scheduler.next(card.fsrs, now, grade);
   const updated: CardRec = { ...card, fsrs: next, due: next.due };
-  await db.transaction("rw", db.cards, db.reviews, async () => {
+  const reviewId = await db.transaction("rw", db.cards, db.reviews, async () => {
     await db.cards.put(updated);
-    await db.reviews.add({ cardId: card.id, rating: grade, reviewedAt: now, durationMs } as never);
+    return db.reviews.add({ cardId: card.id, rating: grade, reviewedAt: now, durationMs } as never);
   });
-  return updated;
+  return { card: updated, reviewId };
+}
+
+/** Annule une réponse : restaure la carte d'avant et efface l'entrée d'historique. */
+export async function undoReview(previous: CardRec, reviewId: number) {
+  await db.transaction("rw", db.cards, db.reviews, async () => {
+    await db.cards.put(previous);
+    await db.reviews.delete(reviewId);
+  });
 }
 
 export { State };

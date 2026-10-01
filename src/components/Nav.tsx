@@ -8,6 +8,7 @@ const TABS = [
   { href: "/add", label: "Ajouter", icon: "➕" },
   { href: "/browse", label: "Cartes", icon: "🗂️" },
   { href: "/stats", label: "Stats", icon: "📊" },
+  { href: "/data", label: "Données", icon: "💾" },
 ];
 
 export function Nav() {
