@@ -4,7 +4,7 @@
 // - pages : réseau d'abord, sinon la copie en cache
 
 const CACHE = "ankiplus-v1";
-const PAGES = ["/", "/add", "/browse", "/stats", "/data", "/review", "/edit", "/settings", "/bulk"];
+const PAGES = ["/", "/add", "/browse", "/stats", "/data", "/review", "/edit", "/settings", "/bulk", "/import"];
 
 const pageKey = (url) => new Request(url.origin + url.pathname);
 

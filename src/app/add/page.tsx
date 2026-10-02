@@ -8,7 +8,10 @@ export default function AddCard() {
     <div className="space-y-4">
       <div className="flex items-center justify-between pt-2">
         <h1 className="text-2xl font-bold">Nouvelle carte</h1>
-        <Link href="/bulk" className="text-sm text-sky-600">Saisie en masse →</Link>
+        <span className="flex gap-4 text-sm text-sky-600">
+          <Link href="/import">Excel</Link>
+          <Link href="/bulk">En masse</Link>
+        </span>
       </div>
       <NoteForm />
     </div>

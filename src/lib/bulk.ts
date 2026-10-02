@@ -52,7 +52,7 @@ export function parseBulk(text: string): BulkParse {
 }
 
 /** Problème bloquant ou à signaler pour une ligne, selon le type de carte choisi. */
-export function rowIssue(row: BulkRow, type: NoteType): string | null {
+export function rowIssue(row: Pick<BulkRow, "front" | "back">, type: NoteType): string | null {
   if (clozeNumbers(row.front).length) return null;
   if (!row.back) return type === "basic" ? "pas de réponse" : "réponse requise pour ce type";
   return null;

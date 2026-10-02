@@ -35,9 +35,9 @@ describe("parseBulk", () => {
     expect(parseBulk("{{c1::a}} et {{c2::b}}").rows[0]).toMatchObject({ front: "{{c1::a}} et {{c2::b}}", back: "" });
   });
   it("exige une réponse hors trou", () => {
-    expect(rowIssue({ line: 1, front: "q", back: "" }, "basic")).toBe("pas de réponse");
-    expect(rowIssue({ line: 1, front: "q", back: "" }, "typed")).toBe("réponse requise pour ce type");
-    expect(rowIssue({ line: 1, front: "{{c1::x}}", back: "" }, "typed")).toBeNull();
+    expect(rowIssue({ front: "q", back: "" }, "basic")).toBe("pas de réponse");
+    expect(rowIssue({ front: "q", back: "" }, "typed")).toBe("réponse requise pour ce type");
+    expect(rowIssue({ front: "{{c1::x}}", back: "" }, "typed")).toBeNull();
   });
 });
 

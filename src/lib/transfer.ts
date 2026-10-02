@@ -114,7 +114,7 @@ export interface AnkiRow {
 const SEPARATORS: Record<string, string> = { tab: "\t", comma: ",", semicolon: ";", pipe: "|", space: " " };
 
 /** Découpe un texte délimité en enregistrements, champs entre guillemets et retours à la ligne inclus. */
-function splitRecords(text: string, sep: string): string[][] {
+export function splitRecords(text: string, sep: string): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
   let field = "";

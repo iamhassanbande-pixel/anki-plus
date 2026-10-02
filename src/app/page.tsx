@@ -205,6 +205,7 @@ export default function Home() {
                 <div className="flex flex-wrap gap-x-4 gap-y-1 border-t border-border px-3 py-2 text-sm">
                   {n.deck && <Link href={`/review?deck=${n.deck.id}`} className="text-sky-600">Révisions dues (chrono)</Link>}
                   <button onClick={() => addChild(n)} className="text-sky-600">+ Sous-dossier</button>
+                  {n.deck && <Link href={`/import?deck=${n.deck.id}`} className="text-sky-600">Importer des cartes</Link>}
                   <button onClick={() => rename(n)} className="text-sky-600">Renommer</button>
                   <button onClick={() => remove(n)} className="ml-auto text-red-600">Supprimer</button>
                 </div>

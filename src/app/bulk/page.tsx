@@ -3,10 +3,9 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
-import { createNote, db, ensureDeckPath, parseTags, SEP, type NoteType } from "@/lib/db";
-import { parseBulk, rowIssue } from "@/lib/bulk";
-import { formulaProblems } from "@/lib/formulas";
-import { MathText } from "@/components/MathText";
+import { db, parseTags, type NoteType } from "@/lib/db";
+import { parseBulk } from "@/lib/bulk";
+import { ImportReview, type ReviewItem } from "@/components/ImportReview";
 
 const EXAMPLE = `## École::Maths::Chapitre 1
 Dérivée de $x^n$ ? :: $n x^(n-1)$
@@ -22,72 +21,35 @@ const TYPES: { type: Exclude<NoteType, "cloze">; label: string }[] = [
   { type: "typed", label: "Saisie" },
 ];
 
-const PREVIEW_LIMIT = 40;
-
 function readStored(key: string): string | null {
   try { return typeof window === "undefined" ? null : localStorage.getItem(key); } catch { return null; }
 }
 
 export default function Bulk() {
   const decks = useLiveQuery(() => db.decks.orderBy("name").toArray(), []);
-  const existing = useLiveQuery(async () => new Set((await db.notes.toArray()).map((n) => n.front.trim())), []);
   const [text, setText] = useState("");
   const [defaultDeck, setDefaultDeck] = useState(() => readStored("lastBulkDeck") ?? "");
   const [type, setType] = useState<Exclude<NoteType, "cloze">>("basic");
   const [tags, setTags] = useState("");
-  const [mathematica, setMathematica] = useState(() => readStored("mathematica") !== "0");
-  const [skipDuplicates, setSkipDuplicates] = useState(true);
-  const [progress, setProgress] = useState<number | null>(null);
   const [message, setMessage] = useState("");
 
-  const analysis = useMemo(() => {
+  const { items, invalid } = useMemo(() => {
     const { rows, invalid } = parseBulk(text);
-    const seen = new Set<string>();
-    const items = rows.map((r) => {
-      const key = r.front.trim();
-      const duplicate = existing?.has(key) || seen.has(key);
-      seen.add(key);
-      return {
-        row: r,
-        path: r.deck ?? defaultDeck.trim(),
-        duplicate: !!duplicate,
-        issue: rowIssue(r, type),
-        formulas: [...formulaProblems(r.front, mathematica), ...formulaProblems(r.back, mathematica)],
-      };
-    });
+    const items: ReviewItem[] = rows.map((r) => ({
+      key: String(r.line),
+      label: `ligne ${r.line}`,
+      front: r.front,
+      back: r.back,
+      path: r.deck ?? defaultDeck.trim(),
+    }));
     return { items, invalid };
-  }, [text, existing, defaultDeck, type, mathematica]);
-
-  const { items, invalid } = analysis;
-  const missingDeck = items.some((i) => !i.path);
-  const blocked = items.filter((i) => (i.issue && i.issue !== "pas de réponse") || !i.path);
-  const duplicates = items.filter((i) => i.duplicate).length;
-  const toImport = items.filter((i) => !(i.issue && i.issue !== "pas de réponse") && i.path && !(skipDuplicates && i.duplicate));
-  const withFormulaIssues = items.filter((i) => i.formulas.length).length;
-  const folders = new Set(items.map((i) => i.path).filter(Boolean));
-
-  async function run() {
-    setMessage("");
-    setProgress(0);
-    const ids = new Map<string, number>();
-    const tagList = parseTags(tags);
-    let n = 0;
-    for (const it of toImport) {
-      if (!ids.has(it.path)) ids.set(it.path, await ensureDeckPath(it.path));
-      await createNote({ deckId: ids.get(it.path)!, type, front: it.row.front, back: it.row.back, tags: tagList, mathematica });
-      setProgress(++n);
-    }
-    try { localStorage.setItem("lastBulkDeck", defaultDeck); localStorage.setItem("mathematica", mathematica ? "1" : "0"); } catch {}
-    setProgress(null);
-    setText("");
-    setMessage(`✓ ${n} carte${n > 1 ? "s" : ""} importée${n > 1 ? "s" : ""} dans ${folders.size} dossier${folders.size > 1 ? "s" : ""}.`);
-  }
+  }, [text, defaultDeck]);
 
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between pt-2">
         <h1 className="text-2xl font-bold">Saisie en masse</h1>
-        <Link href="/add" className="text-sm text-muted">Une carte →</Link>
+        <Link href="/import" className="text-sm text-sky-600">Depuis Excel →</Link>
       </div>
       <p className="text-sm text-muted">
         Une carte par ligne : <code>question :: réponse</code> (ou une tabulation, pour coller depuis un tableur). Une ligne avec <code>{"{{c1::…}}"}</code> n’a pas besoin de réponse.
@@ -113,45 +75,19 @@ export default function Bulk() {
           ))}
         </div>
         <input value={tags} onChange={(e) => setTags(e.target.value)} placeholder="Tags pour toutes les cartes : analyse examen" className="field" />
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={mathematica} onChange={(e) => setMathematica(e.target.checked)} className="size-4" />
-          Formules en syntaxe Mathematica (sinon LaTeX)
-        </label>
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={skipDuplicates} onChange={(e) => setSkipDuplicates(e.target.checked)} className="size-4" />
-          Ignorer les doublons ({duplicates})
-        </label>
       </div>
 
-      {items.length > 0 && (
-        <section className="space-y-2">
-          <p className="text-sm">
-            <b>{items.length}</b> carte{items.length > 1 ? "s" : ""} détectée{items.length > 1 ? "s" : ""} · {folders.size} dossier{folders.size > 1 ? "s" : ""}
-            {withFormulaIssues > 0 && <span className="text-orange-600"> · ⚠ {withFormulaIssues} avec formule à vérifier</span>}
-            {invalid.length > 0 && <span className="text-orange-600"> · {invalid.length} ligne{invalid.length > 1 ? "s" : ""} sans question ignorée{invalid.length > 1 ? "s" : ""} ({invalid.slice(0, 5).join(", ")})</span>}
-          </p>
-          {missingDeck && <p className="text-sm text-red-600">Indique un dossier par défaut, ou ajoute un en-tête <code>## Dossier</code> avant les premières lignes.</p>}
-          {blocked.length > 0 && !missingDeck && <p className="text-sm text-red-600">{blocked.length} ligne{blocked.length > 1 ? "s" : ""} impossible{blocked.length > 1 ? "s" : ""} à importer ({blocked[0].issue}, ligne {blocked[0].row.line}).</p>}
-
-          {items.slice(0, PREVIEW_LIMIT).map((it) => (
-            <div key={it.row.line} className={`rounded-xl border p-3 text-sm ${it.formulas.length || it.issue ? "border-orange-500" : "border-border"} bg-card ${skipDuplicates && it.duplicate ? "opacity-50" : ""}`}>
-              <p className="mb-1 text-xs text-muted">
-                ligne {it.row.line} · {it.path ? it.path.replaceAll(SEP, " › ") : "—"}
-                {it.duplicate && " · doublon"}
-                {it.issue && ` · ${it.issue}`}
-              </p>
-              <MathText text={it.row.front} mathematica={mathematica} />
-              {it.row.back && <MathText text={it.row.back} mathematica={mathematica} className="mt-1 border-t border-border pt-1 text-muted" />}
-              {it.formulas.map((f, k) => <p key={k} className="mt-1 text-xs text-orange-600">⚠ <code>{f.src}</code> : {f.message}</p>)}
-            </div>
-          ))}
-          {items.length > PREVIEW_LIMIT && <p className="text-center text-sm text-muted">… et {items.length - PREVIEW_LIMIT} autres cartes (non affichées, mais importées).</p>}
-
-          <button onClick={run} disabled={progress !== null || toImport.length === 0 || missingDeck} className="btn w-full bg-sky-600 disabled:opacity-40">
-            {progress !== null ? `Import… ${progress}/${toImport.length}` : `Importer ${toImport.length} carte${toImport.length > 1 ? "s" : ""}`}
-          </button>
-        </section>
-      )}
+      <ImportReview
+        items={items}
+        type={type}
+        extraTags={parseTags(tags)}
+        notice={invalid.length > 0 ? <p className="text-sm text-orange-600">{invalid.length} ligne{invalid.length > 1 ? "s" : ""} sans question ignorée{invalid.length > 1 ? "s" : ""} (n° {invalid.slice(0, 5).join(", ")}).</p> : undefined}
+        onImported={(m) => {
+          try { localStorage.setItem("lastBulkDeck", defaultDeck); } catch {}
+          setText("");
+          setMessage(m);
+        }}
+      />
     </div>
   );
 }
