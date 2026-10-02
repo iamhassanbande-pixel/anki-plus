@@ -67,3 +67,12 @@ describe("effectiveExams", () => {
     expect(nextExam([deck("x", "A", day(-1))], NOW)).toBeNull();
   });
 });
+
+describe("plafond de la part d'examen", () => {
+  it("30 % loin de l'examen, 60 % la veille", async () => {
+    const { examShareCap } = await import("./exams");
+    expect(examShareCap(0)).toBeCloseTo(0.3);
+    expect(examShareCap(1)).toBeCloseTo(0.6);
+    expect(examShareCap(0.5)).toBeCloseTo(0.45);
+  });
+});

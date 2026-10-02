@@ -232,13 +232,13 @@ describe("examen à venir", () => {
   it("plafonne la part des cartes d'examen pour ne pas affamer les autres matières", () => {
     const other = review({ deck: "École::PC::Ch1", stabilityDays: 10, agoDays: 30 });
     const exam = review({ deck: "École::Maths::Ch1", stabilityDays: 10, agoDays: 29 });
-    exam.examAt = examIn(20); // urgence moyenne : plafond ≈ 0,72
+    exam.examAt = examIn(20); // urgence ≈ 0,56 : plafond ≈ 0,47
     const urg = 1 - 20 / 45;
     // Début de session ou part raisonnable : l'examen passe devant
     expect(pickDaily([other, exam], daily({ picked: 2, examPicked: 2, examUrgency: urg }))).toBe(exam);
-    expect(pickDaily([other, exam], daily({ picked: 10, examPicked: 6, examUrgency: urg }))).toBe(exam);
-    // Part dépassée (9 sur 10) : on revient au classement normal, la carte la plus oubliée gagne
-    expect(pickDaily([other, exam], daily({ picked: 10, examPicked: 9, examUrgency: urg }))).toBe(other);
+    expect(pickDaily([other, exam], daily({ picked: 10, examPicked: 4, examUrgency: urg }))).toBe(exam);
+    // Part dépassée (6 sur 10 > 47 %) : on revient au classement normal, la carte la plus oubliée gagne
+    expect(pickDaily([other, exam], daily({ picked: 10, examPicked: 6, examUrgency: urg }))).toBe(other);
     // Même une carte d'examen non due n'est pas rappelée quand le plafond est atteint
     const future = futureDue(review({ stabilityDays: 4, agoDays: 2 }));
     future.examAt = examIn(5);

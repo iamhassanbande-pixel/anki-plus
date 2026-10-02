@@ -19,10 +19,10 @@ export const EXAM_RANK_BOOST = 0.2;
 export const EXAM_NEW_BOOST = 2;
 
 /**
- * Part maximale des cartes d'une session dues à l'examen : 50 % quand il est loin, 90 % la veille.
+ * Part maximale des cartes d'une session dues à l'examen : 30 % quand il est loin, 60 % la veille.
  * Au-delà, les autres matières reprennent la main (elles ne sont pas laissées de côté pendant des semaines).
  */
-export const examShareCap = (urgency: number) => 0.5 + 0.4 * urgency;
+export const examShareCap = (urgency: number) => 0.3 + 0.3 * urgency;
 /** Le plafond ne s'applique qu'après quelques cartes : une session qui débute n'a pas de « part » à respecter. */
 export const EXAM_CAP_MIN_PICKS = 4;
 
