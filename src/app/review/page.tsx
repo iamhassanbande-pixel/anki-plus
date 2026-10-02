@@ -7,6 +7,7 @@ import { Rating, type Grade } from "ts-fsrs";
 import { db, deckFamily, SEP, setNoteSuspended, type CardRec } from "@/lib/db";
 import { GRADES, previewIntervals, reviewCard, startOfDay, State, undoReview } from "@/lib/scheduler";
 import { isLeech, medianCardMs, pickDaily, pickFocus, planStats, subjectOf, type Cand, type DailyState, type FocusState } from "@/lib/session";
+import { effectiveExams, examActive, examUrgency } from "@/lib/exams";
 import { loadDaily, loadSettings, saveDaily, type Settings } from "@/lib/settings";
 import { MathText } from "@/components/MathText";
 
@@ -123,11 +124,12 @@ function ReviewInner() {
       const ids = deck === "all" ? decks.map((d) => d.id) : deckFamily(decks, deck);
       const scopeDepth = deck === "all" ? 0 : (deckName.get(deck) ?? "").split(SEP).length;
 
+      const exams = effectiveExams(decks);
       let cards = (await db.cards.where("deckId").anyOf(ids).toArray()).filter((c) => notes.has(c.noteId) && !c.suspended);
       if (tag) cards = cards.filter((c) => notes.get(c.noteId)!.tags.includes(tag));
       const pool: Cand[] = cards.map((card) => {
         const name = deckName.get(card.deckId) ?? "";
-        return { card, note: notes.get(card.noteId)!, deckName: name, subject: subjectOf(name, scopeDepth) };
+        return { card, note: notes.get(card.noteId)!, deckName: name, subject: subjectOf(name, scopeDepth), examAt: exams.get(card.deckId)?.at };
       });
 
       const now = new Date();
@@ -143,6 +145,7 @@ function ReviewInner() {
 
       const budgetMs = settings.dailyMinutes * 60_000 + dailyT.extraMs;
       const plan = planStats(cards, {
+        exam: { examAt: new Map([...exams].map(([id, e]) => [id, e.at])), retention: settings.retention },
         now,
         newDoneToday: newToday.length,
         newPerDay: settings.newPerDay,
@@ -176,6 +179,9 @@ function ReviewInner() {
           recentSubjects: [],
           introduced,
           retention: settings.retention,
+          picked: 0,
+          examPicked: 0,
+          examUrgency: Math.max(0, ...pool.map((c) => (c.examAt === undefined ? 0 : examUrgency(c.examAt, Date.now())))),
         },
         focus: { now: Date.now(), ratio: settings.focusRatio, seen: new Set(), buried: new Set(), recentIds: [], retention: settings.retention },
       };
@@ -231,6 +237,8 @@ function ReviewInner() {
 
       if (e.mode === "daily") {
         e.daily.buried.add(item.note.id);
+        e.daily.picked = (e.daily.picked ?? 0) + 1;
+        if (examActive(item.examAt, Date.now())) e.daily.examPicked = (e.daily.examPicked ?? 0) + 1;
         e.daily.recentSubjects = [...e.daily.recentSubjects, item.subject].slice(-6);
         if (wasNew) {
           e.daily.newShown++;
@@ -283,6 +291,8 @@ function ReviewInner() {
     if (idx >= 0) e.pool[idx] = l.prev;
     if (e.mode === "daily") {
       e.daily.buried.delete(l.prev.note.id);
+      e.daily.picked = Math.max(0, (e.daily.picked ?? 1) - 1);
+      if (examActive(l.prev.examAt, Date.now())) e.daily.examPicked = Math.max(0, (e.daily.examPicked ?? 1) - 1);
       e.daily.recentSubjects.pop();
       if (l.wasNew) {
         e.daily.newShown--;

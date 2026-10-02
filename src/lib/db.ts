@@ -16,6 +16,8 @@ export interface Deck extends Syncable {
   /** Les sous-paquets s'écrivent « Maths::Analyse ». */
   name: string;
   createdAt: Date;
+  /** Jour de l'examen « AAAA-MM-JJ ». Les sous-dossiers en héritent, sauf s'ils ont leur propre date. */
+  examDate?: string;
 }
 
 export type NoteType = "basic" | "reversed" | "cloze" | "typed";
@@ -295,7 +297,17 @@ export async function ensureDeckPath(path: string): Promise<string> {
   return id;
 }
 
-const inFolder = (name: string, path: string) => name === path || name.startsWith(path + SEP);
+export const inFolder = (name: string, path: string) => name === path || name.startsWith(path + SEP);
+
+/** Change le chemin d'un dossier et de tous ses sous-dossiers (renommer ou déplacer). */
+async function relocateFolder(path: string, newPath: string) {
+  await db.transaction("rw", db.decks, async () => {
+    if (await db.decks.filter((d) => inFolder(d.name, newPath)).first()) throw new Error("Un dossier de ce nom existe déjà à cet endroit : utilise « Fusionner ».");
+    for (const d of await db.decks.filter((x) => inFolder(x.name, path)).toArray()) {
+      await db.decks.update(d.id, { name: newPath + d.name.slice(path.length) });
+    }
+  });
+}
 
 /** Renomme le dernier segment du chemin, sous-dossiers compris. */
 export async function renameFolder(path: string, newName: string) {
@@ -304,14 +316,83 @@ export async function renameFolder(path: string, newName: string) {
   const parts = path.split(SEP);
   parts[parts.length - 1] = clean;
   const newPath = parts.join(SEP);
+  if (newPath !== path) await relocateFolder(path, newPath);
+}
+
+/** Dossiers où `path` peut être déplacé : pas lui-même, pas ses sous-dossiers, pas son parent actuel. */
+export function moveTargets(allPaths: string[], path: string): string[] {
+  const parent = path.includes(SEP) ? path.slice(0, path.lastIndexOf(SEP)) : "";
+  return allPaths.filter((p) => !inFolder(p, path) && p !== parent);
+}
+
+/** Déplace le dossier (et ses sous-dossiers) sous `destParent` ; « » = à la racine. */
+export async function moveFolder(path: string, destParent: string) {
+  if (inFolder(destParent, path)) throw new Error("Impossible de déplacer un dossier dans lui-même.");
+  const cut = path.lastIndexOf(SEP);
+  const last = cut < 0 ? path : path.slice(cut + SEP.length); // un dossier à la racine n'a pas de séparateur
+  const newPath = destParent ? `${destParent}${SEP}${last}` : last;
   if (newPath === path) return;
-  await db.transaction("rw", db.decks, async () => {
-    if (await db.decks.filter((d) => inFolder(d.name, newPath)).first()) throw new Error("Ce nom existe déjà.");
-    for (const d of await db.decks.filter((x) => inFolder(x.name, path)).toArray()) {
-      await db.decks.update(d.id, { name: newPath + d.name.slice(path.length) });
+  if (destParent) await ensureDeckPath(destParent);
+  await relocateFolder(path, newPath);
+}
+
+/** Déplace toutes les notes et cartes d'un dossier vers un autre (sans toucher aux dossiers). */
+async function moveDeckContents(fromId: string, toId: string): Promise<number> {
+  const count = await db.notes.where("deckId").equals(fromId).count();
+  if (count) await db.notes.where("deckId").equals(fromId).modify({ deckId: toId });
+  await db.cards.where("deckId").equals(fromId).modify({ deckId: toId });
+  return count;
+}
+
+/**
+ * Fusionne le dossier `source` (et ses sous-dossiers) dans `target` : les notes passent dans le dossier de
+ * même chemin relatif sous `target` (créé au besoin), puis les dossiers sources sont supprimés.
+ */
+export async function mergeFolders(source: string, target: string): Promise<{ notes: number }> {
+  if (source === target) throw new Error("Choisis deux dossiers différents.");
+  if (inFolder(target, source)) throw new Error("Impossible de fusionner un dossier dans l'un de ses sous-dossiers.");
+  return db.transaction("rw", db.decks, db.notes, db.cards, async () => {
+    const decks = (await db.decks.filter((d) => inFolder(d.name, source)).toArray()).sort((a, b) => a.name.length - b.name.length);
+    let notes = 0;
+    for (const d of decks) {
+      const destId = await ensureDeckPath(target + d.name.slice(source.length));
+      notes += await moveDeckContents(d.id, destId);
     }
+    // Les dates d'examen du dossier fusionné ne remplacent pas celles de la destination.
+    for (const d of decks.reverse()) await db.decks.delete(d.id);
+    return { notes };
   });
 }
+
+/** Groupes de dossiers portant exactement le même nom (créés sur deux appareils avant la synchro). */
+export function duplicateDeckGroups(decks: Deck[]): Deck[][] {
+  const byName = new Map<string, Deck[]>();
+  for (const d of decks) byName.set(d.name, [...(byName.get(d.name) ?? []), d]);
+  const time = (d: Deck) => new Date(d.createdAt).getTime();
+  return [...byName.values()]
+    .filter((g) => g.length > 1)
+    // Le plus ancien est conservé ; ordre déterministe pour que deux appareils choisissent le même.
+    .map((g) => g.sort((a, b) => time(a) - time(b) || (a.id < b.id ? -1 : 1)));
+}
+
+/** Fusionne les dossiers en double : tout va dans le plus ancien. Renvoie le nombre de dossiers supprimés. */
+export async function mergeDuplicateDecks(): Promise<number> {
+  return db.transaction("rw", db.decks, db.notes, db.cards, async () => {
+    let removed = 0;
+    for (const [keeper, ...others] of duplicateDeckGroups(await db.decks.toArray())) {
+      for (const d of others) {
+        await moveDeckContents(d.id, keeper.id);
+        if (d.examDate && !keeper.examDate) await db.decks.update(keeper.id, { examDate: d.examDate });
+        await db.decks.delete(d.id);
+        removed++;
+      }
+    }
+    return removed;
+  });
+}
+
+/** Fixe (« AAAA-MM-JJ ») ou efface (null) la date d'examen d'un dossier. */
+export const setExamDate = (deckId: string, date: string | null) => db.decks.update(deckId, { examDate: date ?? undefined });
 
 /** Supprime le dossier, ses sous-dossiers et toutes leurs cartes. */
 export async function deleteFolder(path: string) {
@@ -322,6 +403,94 @@ export async function deleteFolder(path: string) {
 export async function findDuplicate(front: string, excludeId?: string) {
   const f = front.trim();
   return db.notes.filter((n) => n.id !== excludeId && n.front.trim() === f).first();
+}
+
+// ---------- actions groupées sur les notes ----------
+
+/** Déplace des notes (et leurs cartes) dans un dossier. */
+export function moveNotes(ids: string[], deckId: string) {
+  return db.transaction("rw", db.notes, db.cards, async () => {
+    await db.notes.where("id").anyOf(ids).modify({ deckId });
+    await db.cards.where("noteId").anyOf(ids).modify({ deckId });
+  });
+}
+
+/** Ajoute ou retire des tags à des notes. */
+export function updateNoteTags(ids: string[], tags: string[], mode: "add" | "remove") {
+  const set = new Set(tags);
+  return db.notes.where("id").anyOf(ids).modify((n) => {
+    n.tags = mode === "add" ? [...new Set([...n.tags, ...tags])] : n.tags.filter((t) => !set.has(t));
+  });
+}
+
+/** Suspend ou réactive toutes les cartes de ces notes. */
+export function setNotesSuspended(ids: string[], suspended: boolean) {
+  return db.cards.where("noteId").anyOf(ids).modify({ suspended });
+}
+
+export async function deleteNotes(ids: string[]) {
+  await db.transaction("rw", db.notes, db.cards, async () => {
+    await db.cards.where("noteId").anyOf(ids).delete();
+    await db.notes.bulkDelete(ids);
+  });
+  await gcImages();
+}
+
+// ---------- recherche (écran Cartes) ----------
+
+/** Trop d'oublis : la carte est « rebelle ». */
+export const LEECH_LAPSES = 8;
+
+export type NoteFlagFilter = "all" | "leech" | "suspended";
+
+export interface NoteQuery {
+  /** Texte libre ; « #tag » filtre sur un tag. */
+  text?: string;
+  /** Dossiers inclus (déjà étendus aux sous-dossiers). */
+  deckIds?: string[];
+  flag?: NoteFlagFilter;
+}
+
+/** Notes rebelles (au moins une carte active avec beaucoup d'oublis) et notes entièrement suspendues. */
+export async function noteFlags(): Promise<{ leech: Set<string>; suspended: Set<string> }> {
+  const leech = new Set<string>();
+  const hasSuspended = new Set<string>();
+  const hasActive = new Set<string>();
+  await db.cards.each((c) => {
+    if (c.suspended) hasSuspended.add(c.noteId);
+    else {
+      hasActive.add(c.noteId);
+      if (c.fsrs.lapses >= LEECH_LAPSES) leech.add(c.noteId);
+    }
+  });
+  return { leech, suspended: new Set([...hasSuspended].filter((id) => !hasActive.has(id))) };
+}
+
+/** Notes correspondant à la recherche, de la plus récente à la plus ancienne. */
+export async function searchNotes(q: NoteQuery): Promise<Note[]> {
+  const text = (q.text ?? "").trim().toLowerCase();
+  const tag = text.startsWith("#") ? text.slice(1) : null;
+  const decks = await db.decks.toArray();
+  const deckName = new Map(decks.map((d) => [d.id, d.name.toLowerCase()]));
+
+  let source = q.deckIds ? db.notes.where("deckId").anyOf(q.deckIds) : tag ? db.notes.where("tags").equals(tag) : db.notes.toCollection();
+  if (q.flag && q.flag !== "all") {
+    const flags = await noteFlags();
+    const wanted = q.flag === "leech" ? flags.leech : flags.suspended;
+    source = source.and((n) => wanted.has(n.id));
+  }
+  if (tag !== null) source = source.and((n) => n.tags.includes(tag));
+  else if (text) {
+    source = source.and(
+      (n) =>
+        n.front.toLowerCase().includes(text) ||
+        n.back.toLowerCase().includes(text) ||
+        n.tags.some((t) => t.includes(text)) ||
+        (deckName.get(n.deckId) ?? "").includes(text),
+    );
+  }
+  const notes = await source.toArray();
+  return notes.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 }
 
 // ---------- images ----------

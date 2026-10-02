@@ -195,3 +195,92 @@ describe("fuzzRange", () => {
     expect(hi).toBeGreaterThan(100);
   });
 });
+
+describe("examen à venir", () => {
+  const examIn = (n: number) => new Date(2026, 9, 5 + n).getTime();
+  const futureDue = (c: Cand, days = 3) => {
+    c.card.due = new Date(NOW.getTime() + days * DAY);
+    c.card.fsrs.due = c.card.due;
+    return c;
+  };
+
+  it("rappelle une carte pas encore due mais fragile le jour J, pas une carte solide", () => {
+    const fragile = futureDue(review({ stabilityDays: 4, agoDays: 2 }));
+    const solid = futureDue(review({ stabilityDays: 80, agoDays: 1 }));
+    fragile.examAt = solid.examAt = examIn(5);
+    expect(pickDaily([solid, fragile], daily())).toBe(fragile);
+    expect(pickDaily([solid], daily())).toBeNull();
+  });
+
+  it("sans examen, ou examen hors fenêtre, une carte non due n'est pas proposée", () => {
+    const fragile = futureDue(review({ stabilityDays: 4, agoDays: 2 }));
+    expect(pickDaily([fragile], daily())).toBeNull();
+    fragile.examAt = examIn(90);
+    expect(pickDaily([fragile], daily())).toBeNull();
+    fragile.examAt = examIn(-3);
+    expect(pickDaily([fragile], daily())).toBeNull();
+  });
+
+  it("à retard égal, le dossier à examen proche passe devant", () => {
+    const other = review({ deck: "École::PC::Ch1", stabilityDays: 10, agoDays: 30 });
+    const exam = review({ deck: "École::Maths::Ch1", stabilityDays: 10, agoDays: 29 });
+    expect(pickDaily([other, exam], daily())).toBe(other); // sans examen : la plus oubliée
+    exam.examAt = examIn(5);
+    expect(pickDaily([other, exam], daily())).toBe(exam);
+  });
+
+  it("plafonne la part des cartes d'examen pour ne pas affamer les autres matières", () => {
+    const other = review({ deck: "École::PC::Ch1", stabilityDays: 10, agoDays: 30 });
+    const exam = review({ deck: "École::Maths::Ch1", stabilityDays: 10, agoDays: 29 });
+    exam.examAt = examIn(20); // urgence moyenne : plafond ≈ 0,72
+    const urg = 1 - 20 / 45;
+    // Début de session ou part raisonnable : l'examen passe devant
+    expect(pickDaily([other, exam], daily({ picked: 2, examPicked: 2, examUrgency: urg }))).toBe(exam);
+    expect(pickDaily([other, exam], daily({ picked: 10, examPicked: 6, examUrgency: urg }))).toBe(exam);
+    // Part dépassée (9 sur 10) : on revient au classement normal, la carte la plus oubliée gagne
+    expect(pickDaily([other, exam], daily({ picked: 10, examPicked: 9, examUrgency: urg }))).toBe(other);
+    // Même une carte d'examen non due n'est pas rappelée quand le plafond est atteint
+    const future = futureDue(review({ stabilityDays: 4, agoDays: 2 }));
+    future.examAt = examIn(5);
+    expect(pickDaily([future], daily({ picked: 10, examPicked: 10, examUrgency: 0.9 }))).toBeNull();
+  });
+
+  it("introduit les nouvelles cartes plus vite dans la matière dont l'examen approche", () => {
+    const maths = fresh("École::Maths::Ch1");
+    const pc = fresh("École::PC::Ch1");
+    const introduced = new Map([["École::Maths", 1], ["École::PC", 1]]);
+    expect(pickDaily([maths, pc], daily({ newQuota: 10, elapsedFrac: 0.5, introduced }))).toBe(maths); // égalité : ordre naturel
+    pc.examAt = examIn(3);
+    expect(pickDaily([maths, pc], daily({ newQuota: 10, elapsedFrac: 0.5, introduced }))).toBe(pc);
+  });
+
+  it("planStats compte les cartes à consolider avant l'examen", () => {
+    const fragile = futureDue(review({ stabilityDays: 4, agoDays: 2 }));
+    const solid = futureDue(review({ stabilityDays: 80, agoDays: 1 }));
+    const dueNow = review({ agoDays: 30 });
+    const cards = [fragile, solid, dueNow].map((c) => c.card);
+    const base = { now: NOW, newDoneToday: 0, newPerDay: 10, remainingMs: 20 * 60_000, avgMs: 20_000 };
+    expect(planStats(cards, base).examExtra).toBe(0);
+    const exam = { examAt: new Map([["d1", examIn(5)]]) };
+    expect(planStats(cards, { ...base, exam })).toMatchObject({ examExtra: 1, dueReviews: 1 });
+    // les cartes suspendues ne comptent pas
+    fragile.card.suspended = true;
+    expect(planStats(cards, { ...base, exam }).examExtra).toBe(0);
+  });
+});
+
+describe("retrievability : même résultat que l'API de ts-fsrs", () => {
+  it("coïncide sur des cartes variées", async () => {
+    const { fsrs, generatorParameters } = await import("ts-fsrs");
+    const { retrievability } = await import("./scheduler");
+    for (const retention of [0.85, 0.9, 0.95]) {
+      const reference = fsrs(generatorParameters({ request_retention: retention, enable_fuzz: false }));
+      for (let i = 0; i < 200; i++) {
+        const c = review({ stabilityDays: 0.5 + i * 0.7, agoDays: i * 0.37 });
+        const at = new Date(NOW.getTime() + (i % 40) * DAY * 0.9);
+        expect(retrievability(c.card, at, retention)).toBeCloseTo(reference.get_retrievability(c.card.fsrs, at, false), 10);
+      }
+    }
+    expect(retrievability(fresh("a").card, NOW)).toBe(0);
+  });
+});

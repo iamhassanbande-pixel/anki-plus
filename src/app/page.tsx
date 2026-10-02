@@ -3,12 +3,14 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
-import { db, deleteFolder, ensureDeckPath, renameFolder, SEP } from "@/lib/db";
-import { buildTree, visibleRows, type FolderNode } from "@/lib/folders";
-import { healthByDeck, type Health } from "@/lib/health";
-import { medianCardMs, planStats } from "@/lib/session";
+import { db, duplicateDeckGroups, ensureDeckPath, mergeDuplicateDecks, SEP } from "@/lib/db";
+import { effectiveExams, examCountdown, nextExam, parseExamDate, daysToExam } from "@/lib/exams";
+import { buildTree, visibleRows } from "@/lib/folders";
+import { addCard, emptyHealth, type Health } from "@/lib/health";
+import { makePlanCounter, medianCardMs, planFromCounts } from "@/lib/session";
 import { loadDaily, loadSettings } from "@/lib/settings";
 import { BackupBanner } from "@/components/BackupBanner";
+import { FolderActions } from "@/components/FolderActions";
 import { SyncBadge } from "@/components/SyncBadge";
 import { State, startOfDay } from "@/lib/scheduler";
 
@@ -50,33 +52,36 @@ export default function Home() {
   const [name, setName] = useState("");
   const [expanded, setExpanded] = useState<Set<string>>(() => (typeof window === "undefined" ? new Set() : readExpanded()));
   const [menu, setMenu] = useState<string | null>(null);
+  const [merging, setMerging] = useState(false);
 
+  // Une seule passe sur les cartes (curseur) : rien n'est chargé en mémoire d'un bloc, même avec des dizaines de milliers de cartes.
   const data = useLiveQuery(async () => {
-    const [decks, cards, notes, settings, daily] = await Promise.all([
-      db.decks.toArray(),
-      db.cards.toArray(),
-      db.notes.toArray(),
-      loadSettings(),
-      loadDaily(),
-    ]);
+    const [decks, settings, daily] = await Promise.all([db.decks.toArray(), loadSettings(), loadDaily()]);
     const now = new Date();
-    const todayStart = startOfDay(now);
-    const reviewsToday = await db.reviews.where("reviewedAt").aboveOrEqual(todayStart).toArray();
-    const recent = await db.reviews.orderBy("reviewedAt").reverse().limit(200).toArray();
+    const exams = effectiveExams(decks, now.getTime());
 
-    const health = healthByDeck(cards, now, settings.retention);
-    const active = cards.filter((c) => !c.suspended);
+    const counter = makePlanCounter(now, { examAt: new Map([...exams].map(([id, e]) => [id, e.at])), retention: settings.retention });
+    const health = new Map<string, Health>();
+    const dueByNote = new Map<string, number>();
+    await db.cards.each((c) => {
+      let h = health.get(c.deckId);
+      if (!h) health.set(c.deckId, (h = emptyHealth()));
+      addCard(h, c, now, settings.retention);
+      counter.add(c);
+      if (!c.suspended && c.fsrs.state !== State.New && c.due.getTime() <= now.getTime()) dueByNote.set(c.noteId, (dueByNote.get(c.noteId) ?? 0) + 1);
+    });
+
+    // Tags : liste via l'index ; compteurs de cartes dues seulement pour les notes qui en ont (peu nombreuses).
+    const dueNotes = await db.notes.bulkGet([...dueByNote.keys()]);
     const tags = new Map<string, number>();
-    const noteTags = new Map(notes.map((n) => [n.id, n.tags]));
-    for (const c of active) {
-      if (c.fsrs.state !== State.New && c.due <= now) for (const t of noteTags.get(c.noteId) ?? []) tags.set(t, (tags.get(t) ?? 0) + 1);
-    }
-    for (const n of notes) for (const t of n.tags) if (!tags.has(t)) tags.set(t, 0);
+    for (const n of dueNotes) if (n) for (const t of n.tags) tags.set(t, (tags.get(t) ?? 0) + (dueByNote.get(n.id) ?? 0));
+    for (const t of (await db.notes.orderBy("tags").uniqueKeys()) as string[]) if (!tags.has(t)) tags.set(t, 0);
 
+    const reviewsToday = await db.reviews.where("reviewedAt").aboveOrEqual(startOfDay(now)).toArray();
+    const recent = await db.reviews.orderBy("reviewedAt").reverse().limit(200).toArray();
     const budgetMs = settings.dailyMinutes * 60_000 + daily.extraMs;
     const remainingMs = Math.max(0, budgetMs - daily.spentMs);
-    const plan = planStats(active, {
-      now,
+    const plan = planFromCounts(counter.counts, {
       newDoneToday: reviewsToday.filter((r) => r.state === State.New).length,
       newPerDay: settings.newPerDay,
       remainingMs,
@@ -86,6 +91,9 @@ export default function Home() {
       decks,
       health,
       plan,
+      nowMs: now.getTime(),
+      nextExam: nextExam(decks, now.getTime()),
+      duplicates: duplicateDeckGroups(decks).length,
       remainingMs,
       budgetMs,
       spentMs: daily.spentMs,
@@ -96,6 +104,7 @@ export default function Home() {
 
   const tree = useMemo(() => (data ? buildTree(data.decks, data.health) : []), [data]);
   const rows = useMemo(() => visibleRows(tree, expanded), [tree, expanded]);
+  const paths = useMemo(() => (data ? data.decks.map((d) => d.name).sort((a, b) => a.localeCompare(b, "fr", { numeric: true })) : []), [data]);
 
   function toggle(path: string) {
     const next = new Set(expanded);
@@ -109,28 +118,6 @@ export default function Home() {
     if (!name.trim()) return;
     await ensureDeckPath(name);
     setName("");
-  }
-
-  async function addChild(n: FolderNode) {
-    const child = prompt(`Nouveau sous-dossier dans « ${n.path.replaceAll(SEP, " › ")} »`)?.trim();
-    if (!child) return;
-    await ensureDeckPath(`${n.path}${SEP}${child.replaceAll(SEP, ":")}`);
-    if (!expanded.has(n.path)) toggle(n.path);
-    setMenu(null);
-  }
-
-  async function rename(n: FolderNode) {
-    const next = prompt("Nouveau nom", n.name)?.trim();
-    if (!next) return;
-    try { await renameFolder(n.path, next); } catch (e) { alert(e instanceof Error ? e.message : "Échec"); }
-    setMenu(null);
-  }
-
-  async function remove(n: FolderNode) {
-    const count = n.stats.total + n.stats.suspended;
-    if (!confirm(`Supprimer « ${n.path.replaceAll(SEP, " › ")} », ses sous-dossiers et ${count} carte(s) ?`)) return;
-    await deleteFolder(n.path);
-    setMenu(null);
   }
 
   if (!data) return <p className="pt-10 text-center text-muted">Chargement…</p>;
@@ -151,8 +138,30 @@ export default function Home() {
 
       <BackupBanner />
 
+      {data.duplicates > 0 && (
+        <section className="rounded-xl border border-orange-500 bg-orange-500/10 p-4 text-sm">
+          <p className="font-medium text-orange-700 dark:text-orange-300">
+            {data.duplicates} dossier{data.duplicates > 1 ? "s" : ""} en double (même nom, créés sur deux appareils).
+          </p>
+          <button
+            disabled={merging}
+            onClick={async () => { setMerging(true); try { await mergeDuplicateDecks(); } finally { setMerging(false); } }}
+            className="btn mt-2 bg-sky-600 px-4 py-2 text-sm disabled:opacity-50"
+          >
+            Fusionner
+          </button>
+        </section>
+      )}
+
       <section className="rounded-2xl border border-border bg-card p-5 text-center">
         <p className="text-sm font-medium uppercase tracking-wide text-muted">Session du jour · {minutes(data.budgetMs)} min</p>
+        {data.nextExam && (
+          <p className="mt-1 text-sm">
+            <span className={daysToExam(data.nextExam.at, data.nowMs) <= 7 ? "font-semibold text-orange-600" : "text-muted"}>
+              📅 {data.nextExam.name.replaceAll(SEP, " › ")} · {examCountdown(data.nextExam.at, data.nowMs)}
+            </span>
+          </p>
+        )}
         {finished ? (
           <>
             <p className="mt-2 text-4xl">✅</p>
@@ -163,6 +172,9 @@ export default function Home() {
           <>
             <p className="mt-2 text-6xl font-extrabold text-sky-600">{plan.dueReviews + plan.dueLearning}</p>
             <p className="text-muted">à réviser{plan.newToday > 0 ? ` + ${plan.newToday} nouvelle${plan.newToday > 1 ? "s" : ""}` : ""}</p>
+            {plan.examExtra > 0 && (
+              <p className="text-sm text-orange-600">+ {plan.examExtra} à consolider avant l’examen</p>
+            )}
             <p className="mt-1 text-sm text-muted">
               Il reste {minutes(data.remainingMs)} min (≈ {plan.capacity} cartes à ton rythme)
             </p>
@@ -175,8 +187,8 @@ export default function Home() {
         )}
         <Link
           href="/review"
-          aria-disabled={!finished && workLeft === 0}
-          className={`btn mt-4 inline-block bg-sky-600 px-10 ${!finished && workLeft === 0 ? "pointer-events-none opacity-40" : ""}`}
+          aria-disabled={!finished && workLeft + plan.examExtra === 0}
+          className={`btn mt-4 inline-block bg-sky-600 px-10 ${!finished && workLeft + plan.examExtra === 0 ? "pointer-events-none opacity-40" : ""}`}
         >
           {finished ? "Continuer quand même" : "Commencer"}
         </Link>
@@ -188,6 +200,8 @@ export default function Home() {
         {rows.length === 0 && <p className="text-muted">Crée ton premier dossier (ex : « École::Maths::Chapitre 1 »).</p>}
         {rows.map((n) => {
           const open = expanded.has(n.path);
+          const examAt = parseExamDate(n.deck?.examDate);
+          const exam = examAt !== null && daysToExam(examAt, data.nowMs) >= 0 ? examAt : null;
           return (
             <div key={n.path} style={{ marginLeft: n.depth * 14 }} className="rounded-xl border border-border bg-card">
               <div className="flex items-center gap-1 p-2">
@@ -196,7 +210,14 @@ export default function Home() {
                 </button>
                 {n.deck ? (
                   <Link href={`/review?mode=focus&deck=${n.deck.id}`} className="min-w-0 flex-1 py-1">
-                    <p className="truncate font-medium">{n.name}</p>
+                    <p className="flex items-center gap-2 truncate font-medium">
+                      <span className="truncate">{n.name}</span>
+                      {exam !== null && (
+                        <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${daysToExam(exam, data.nowMs) <= 7 ? "bg-orange-500/15 text-orange-600" : "bg-border text-muted"}`}>
+                          📅 {examCountdown(exam, data.nowMs)}
+                        </span>
+                      )}
+                    </p>
                     <FolderMeta s={n.stats} />
                   </Link>
                 ) : (
@@ -206,13 +227,12 @@ export default function Home() {
                 <button onClick={() => setMenu(menu === n.path ? null : n.path)} aria-label="Actions" className="px-2 py-2 text-muted">⋯</button>
               </div>
               {menu === n.path && (
-                <div className="flex flex-wrap gap-x-4 gap-y-1 border-t border-border px-3 py-2 text-sm">
-                  {n.deck && <Link href={`/review?deck=${n.deck.id}`} className="text-sky-600">Révisions dues (chrono)</Link>}
-                  <button onClick={() => addChild(n)} className="text-sky-600">+ Sous-dossier</button>
-                  {n.deck && <Link href={`/import?deck=${n.deck.id}`} className="text-sky-600">Importer des cartes</Link>}
-                  <button onClick={() => rename(n)} className="text-sky-600">Renommer</button>
-                  <button onClick={() => remove(n)} className="ml-auto text-red-600">Supprimer</button>
-                </div>
+                <FolderActions
+                  node={n}
+                  paths={paths}
+                  onExpand={() => !expanded.has(n.path) && toggle(n.path)}
+                  onClose={() => setMenu(null)}
+                />
               )}
             </div>
           );

@@ -27,8 +27,12 @@ export const addDays = (d: Date, n: number) => new Date(d.getFullYear(), d.getMo
 
 /** Probabilité de se souvenir de la carte maintenant (0 pour une carte jamais vue). */
 export function retrievability(card: CardRec, now = new Date(), retention = DEFAULT_SETTINGS.retention): number {
-  if (card.fsrs.state === State.New || card.fsrs.reps === 0) return 0;
-  return scheduler(retention).get_retrievability(card.fsrs, now, false);
+  const f = card.fsrs;
+  if (f.state === State.New || f.reps === 0 || !f.last_review) return 0;
+  // Même calcul que FSRS.get_retrievability (jours entiers écoulés, courbe de l'oubli), sans recopier la carte :
+  // appelé pour chaque carte à chaque affichage de l'accueil, la différence se voit avec des milliers de cartes.
+  const days = Math.max(Math.floor((now.getTime() - new Date(f.last_review).getTime()) / 86_400_000), 0);
+  return scheduler(retention).forgetting_curve(days, +f.stability.toFixed(8));
 }
 
 export function formatInterval(from: Date, to: Date): string {
@@ -104,7 +108,8 @@ export async function reviewCard(
   }
   const updated: CardRec = { ...card, fsrs: next, due: next.due, lastRating: grade };
   const reviewId = await db.transaction("rw", db.cards, db.reviews, async () => {
-    await db.cards.put(updated);
+    // Seuls les champs de planification sont écrits : un déplacement ou une synchro survenus pendant la session ne sont pas écrasés.
+    await db.cards.update(card.id, { fsrs: next, due: next.due, lastRating: grade });
     const id = newId();
     await db.reviews.add({ id, cardId: card.id, rating: grade, reviewedAt: now, durationMs, state: card.fsrs.state });
     return id;
@@ -115,7 +120,7 @@ export async function reviewCard(
 /** Annule une réponse : restaure la carte d'avant et efface l'entrée d'historique. */
 export async function undoReview(previous: CardRec, reviewId: string) {
   await db.transaction("rw", db.cards, db.reviews, async () => {
-    await db.cards.put(previous);
+    await db.cards.update(previous.id, { fsrs: previous.fsrs, due: previous.due, lastRating: previous.lastRating });
     await db.reviews.delete(reviewId);
   });
 }

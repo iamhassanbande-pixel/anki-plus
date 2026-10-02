@@ -4,7 +4,7 @@
 
 import { useSyncExternalStore } from "react";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { db, onLocalChange } from "./db";
+import { db, mergeDuplicateDecks, onLocalChange } from "./db";
 import { createSyncEngine, pendingCount, type PushRecord, type Remote, type RemoteRecord } from "./sync";
 
 const URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -189,6 +189,9 @@ async function runOnce() {
   setStatus({ phase: "syncing", email: session.user.email });
   try {
     await engine.syncNow();
+    // Deux appareils ont pu créer le même dossier avant de se synchroniser : on les réunit (pas pendant une révision,
+    // pour ne pas déplacer des cartes en cours de session), puis on renvoie ce changement.
+    if (!location.pathname.startsWith("/review") && (await mergeDuplicateDecks()) > 0) again = true;
     setStatus({ phase: "idle", lastSyncAt: Date.now(), error: undefined, pending: await engine.pendingCount() });
   } catch (e) {
     const offline = (typeof navigator !== "undefined" && !navigator.onLine) || (e as { network?: boolean }).network || isNetworkMessage(String((e as Error)?.message ?? e));

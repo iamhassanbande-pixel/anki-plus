@@ -1,0 +1,134 @@
+"use client";
+
+import Link from "next/link";
+import { useState } from "react";
+import { deleteFolder, ensureDeckPath, mergeFolders, moveFolder, moveTargets, renameFolder, SEP, setExamDate, inFolder } from "@/lib/db";
+import { examCountdown, parseExamDate, toExamDate } from "@/lib/exams";
+import type { FolderNode } from "@/lib/folders";
+
+type Panel = "exam" | "move" | "merge" | null;
+
+const pretty = (p: string) => p.replaceAll(SEP, " › ");
+
+/** Menu d'un dossier : réviser, importer, renommer, date d'examen, déplacer, fusionner, supprimer. */
+export function FolderActions({ node, paths, onExpand, onClose }: { node: FolderNode; paths: string[]; onExpand: () => void; onClose: () => void }) {
+  const [panel, setPanel] = useState<Panel>(null);
+  const [error, setError] = useState("");
+  const [date, setDate] = useState(node.deck?.examDate ?? "");
+  const [dest, setDest] = useState<string | null>(null);
+  const [mergeInto, setMergeInto] = useState<string | null>(null);
+
+  const moveOptions = moveTargets(paths, node.path);
+  const mergeOptions = paths.filter((p) => !inFolder(p, node.path) && !inFolder(node.path, p));
+  const parent = node.path.includes(SEP) ? node.path.slice(0, node.path.lastIndexOf(SEP)) : "";
+  const count = node.stats.total + node.stats.suspended;
+  const currentExam = parseExamDate(node.deck?.examDate);
+
+  async function run(fn: () => Promise<unknown>) {
+    setError("");
+    try {
+      await fn();
+      onClose();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Échec.");
+    }
+  }
+
+  async function addChild() {
+    const child = prompt(`Nouveau sous-dossier dans « ${pretty(node.path)} »`)?.trim();
+    if (!child) return;
+    await run(async () => {
+      await ensureDeckPath(`${node.path}${SEP}${child.replaceAll(SEP, ":")}`);
+      onExpand();
+    });
+  }
+
+  async function rename() {
+    const next = prompt("Nouveau nom", node.name)?.trim();
+    if (next) await run(() => renameFolder(node.path, next));
+  }
+
+  async function remove() {
+    if (confirm(`Supprimer « ${pretty(node.path)} », ses sous-dossiers et ${count} carte(s) ?`)) await run(() => deleteFolder(node.path));
+  }
+
+  const link = "text-sky-600";
+  const target = dest ?? (moveOptions[0] ?? "");
+  const mergeTarget = mergeInto ?? (mergeOptions[0] ?? "");
+
+  return (
+    <div className="border-t border-border px-3 py-2 text-sm">
+      <div className="flex flex-wrap gap-x-4 gap-y-1.5">
+        {node.deck && <Link href={`/review?deck=${node.deck.id}`} className={link}>Révisions dues (chrono)</Link>}
+        {node.deck && <Link href={`/import?deck=${node.deck.id}`} className={link}>Importer des cartes</Link>}
+        <button onClick={addChild} className={link}>+ Sous-dossier</button>
+        <button onClick={rename} className={link}>Renommer</button>
+        {node.deck && <button onClick={() => setPanel(panel === "exam" ? null : "exam")} className={link}>📅 Date d’examen</button>}
+        {node.deck && <button onClick={() => setPanel(panel === "move" ? null : "move")} className={link}>Déplacer</button>}
+        {node.deck && <button onClick={() => setPanel(panel === "merge" ? null : "merge")} className={link}>Fusionner dans…</button>}
+        <button onClick={remove} className="ml-auto text-red-600">Supprimer</button>
+      </div>
+
+      {panel === "exam" && node.deck && (
+        <div className="mt-3 space-y-2 rounded-lg bg-border/40 p-3">
+          <p className="text-muted">
+            Les sous-dossiers héritent de cette date. À l’approche du jour J, la session du jour rappelle les cartes qui risquent d’être oubliées d’ici là et introduit plus vite les nouvelles.
+          </p>
+          <div className="flex items-center gap-2">
+            <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="field" />
+            <button
+              disabled={!parseExamDate(date)}
+              onClick={() => run(() => setExamDate(node.deck!.id, date))}
+              className="btn bg-sky-600 px-4 py-2 text-sm disabled:opacity-40"
+            >
+              Enregistrer
+            </button>
+          </div>
+          {currentExam !== null && (
+            <p className="flex items-center justify-between">
+              <span className="text-muted">Actuellement : {node.deck.examDate} ({examCountdown(currentExam)})</span>
+              <button onClick={() => run(() => setExamDate(node.deck!.id, null))} className="text-red-600">Effacer</button>
+            </p>
+          )}
+          <button onClick={() => setDate(toExamDate(Date.now() + 7 * 86_400_000))} className="text-muted underline">Dans une semaine</button>
+        </div>
+      )}
+
+      {panel === "move" && node.deck && (
+        <div className="mt-3 space-y-2 rounded-lg bg-border/40 p-3">
+          <p className="text-muted">Déplace « {node.name} » et ses sous-dossiers (avec leurs cartes) dans :</p>
+          <select value={target} onChange={(e) => setDest(e.target.value)} className="field">
+            {parent && <option value="">(racine)</option>}
+            {moveOptions.map((p) => <option key={p} value={p}>{pretty(p)}</option>)}
+          </select>
+          <button onClick={() => run(() => moveFolder(node.path, target))} className="btn bg-sky-600 px-4 py-2 text-sm">Déplacer</button>
+        </div>
+      )}
+
+      {panel === "merge" && node.deck && (
+        <div className="mt-3 space-y-2 rounded-lg bg-border/40 p-3">
+          <p className="text-muted">
+            Fusionne « {node.name} » dans un autre dossier : ses {count} carte(s) et ses sous-dossiers rejoignent la destination (les dossiers de même nom sont réunis), puis « {node.name} » disparaît.
+          </p>
+          {mergeOptions.length === 0 ? (
+            <p>Aucun autre dossier disponible.</p>
+          ) : (
+            <>
+              <select value={mergeTarget} onChange={(e) => setMergeInto(e.target.value)} className="field">
+                {mergeOptions.map((p) => <option key={p} value={p}>{pretty(p)}</option>)}
+              </select>
+              <button
+                onClick={() => confirm(`Fusionner « ${pretty(node.path)} » dans « ${pretty(mergeTarget)} » ? Cette action est définitive.`) && run(() => mergeFolders(node.path, mergeTarget))}
+                className="btn bg-sky-600 px-4 py-2 text-sm"
+              >
+                Fusionner
+              </button>
+            </>
+          )}
+        </div>
+      )}
+
+      {error && <p className="mt-2 text-red-600">{error}</p>}
+    </div>
+  );
+}

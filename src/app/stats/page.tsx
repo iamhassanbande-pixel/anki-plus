@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useLiveQuery } from "dexie-react-hooks";
 import { Rating } from "ts-fsrs";
 import { db } from "@/lib/db";
-import { healthByDeck, type Health } from "@/lib/health";
+import { addCard, emptyHealth, type Health } from "@/lib/health";
 import { isLeech } from "@/lib/session";
 import { State } from "@/lib/scheduler";
 
@@ -15,46 +15,71 @@ const addDays = (d: Date, n: number) => { const r = new Date(d); r.setDate(r.get
 const HEAT_WEEKS = 15;
 const FORECAST_DAYS = 14;
 
+/** Fenêtre d'historique lue pour le calendrier et la série (plus que le calendrier affiché : la série peut être longue). */
+const HISTORY_DAYS = 400;
+
 export default function Stats() {
+  // Tout est calculé en un passage (curseurs) : l'historique peut compter des dizaines de milliers de révisions.
   const data = useLiveQuery(async () => {
-    const [reviews, allCards, decks] = await Promise.all([db.reviews.toArray(), db.cards.toArray(), db.decks.toArray()]);
-    return { reviews, allCards, cards: allCards.filter((c) => !c.suspended), decks };
+    const now = new Date();
+    const base = startOfDay(now);
+    const decks = await db.decks.toArray();
+
+    const perDay = new Map<string, number>();
+    const t = { count: 0, correct: 0, hard: 0, ms: 0 };
+    const todayKey = dayKey(now);
+    await db.reviews.where("reviewedAt").aboveOrEqual(addDays(base, -HISTORY_DAYS)).each((r) => {
+      const k = dayKey(r.reviewedAt);
+      perDay.set(k, (perDay.get(k) ?? 0) + 1);
+      if (k === todayKey) {
+        t.count++;
+        if (r.rating !== Rating.Again) t.correct++;
+        if (r.rating === Rating.Hard) t.hard++;
+        t.ms += r.durationMs;
+      }
+    });
+
+    const forecastCounts = new Array<number>(FORECAST_DAYS).fill(0);
+    const comp = { nouvelles: 0, apprentissage: 0, jeunes: 0, mûres: 0 };
+    const health = new Map<string, Health>();
+    let total = 0;
+    let leeches = 0;
+    let suspended = 0;
+    await db.cards.each((c) => {
+      let h = health.get(c.deckId);
+      if (!h) health.set(c.deckId, (h = emptyHealth()));
+      addCard(h, c, now);
+      if (c.suspended) {
+        suspended++;
+        return;
+      }
+      total++;
+      if (isLeech(c)) leeches++;
+      const i = Math.floor((startOfDay(c.due).getTime() - base.getTime()) / 86400000);
+      if (i < FORECAST_DAYS) forecastCounts[Math.max(0, i)]++; // les retards comptent aujourd'hui
+      if (c.fsrs.state === State.New) comp.nouvelles++;
+      else if (c.fsrs.state === State.Learning || c.fsrs.state === State.Relearning) comp.apprentissage++;
+      else if (c.fsrs.scheduled_days < 21) comp.jeunes++;
+      else comp.mûres++;
+    });
+    return { decks, perDay, t, forecastCounts, comp, health, total, leeches, suspended };
   }, []);
   if (!data) return null;
 
+  const { perDay, t, comp, health, total, leeches, suspended } = data;
   const today = new Date();
-  const todays = data.reviews.filter((r) => dayKey(r.reviewedAt) === dayKey(today));
-  const correct = todays.filter((r) => r.rating !== Rating.Again).length;
-  const hard = todays.filter((r) => r.rating === Rating.Hard).length;
-  const avgSec = todays.length ? Math.round(todays.reduce((s, r) => s + r.durationMs, 0) / todays.length / 1000) : 0;
-
-  const perDay = new Map<string, number>();
-  for (const r of data.reviews) perDay.set(dayKey(r.reviewedAt), (perDay.get(dayKey(r.reviewedAt)) ?? 0) + 1);
+  const avgSec = t.count ? Math.round(t.ms / t.count / 1000) : 0;
 
   let streak = 0;
   const cursor = new Date(today);
   if (!perDay.has(dayKey(cursor))) cursor.setDate(cursor.getDate() - 1);
   while (perDay.has(dayKey(cursor))) { streak++; cursor.setDate(cursor.getDate() - 1); }
 
-  // Prévisions : cartes dues par jour (les retards comptent aujourd'hui).
   const base = startOfDay(today);
-  const forecast = Array.from({ length: FORECAST_DAYS }, (_, i) => ({ d: addDays(base, i), n: 0 }));
-  for (const c of data.cards) {
-    const i = Math.floor((startOfDay(c.due).getTime() - base.getTime()) / 86400000);
-    if (i < FORECAST_DAYS) forecast[Math.max(0, i)].n++;
-  }
+  const forecast = data.forecastCounts.map((n, i) => ({ d: addDays(base, i), n }));
   const maxF = Math.max(1, ...forecast.map((x) => x.n));
 
-  // Répartition des cartes.
-  const comp = { nouvelles: 0, apprentissage: 0, jeunes: 0, mûres: 0 };
-  for (const c of data.cards) {
-    if (c.fsrs.state === State.New) comp.nouvelles++;
-    else if (c.fsrs.state === State.Learning || c.fsrs.state === State.Relearning) comp.apprentissage++;
-    else if (c.fsrs.scheduled_days < 21) comp.jeunes++;
-    else comp.mûres++;
-  }
   const COMP_STYLE: Record<string, string> = { nouvelles: "bg-zinc-400", apprentissage: "bg-orange-500", jeunes: "bg-sky-400", mûres: "bg-green-600" };
-  const total = data.cards.length;
 
   // Calendrier d'activité : colonnes = semaines (lundi→dimanche), la dernière contient aujourd'hui.
   const monday = addDays(base, -((base.getDay() + 6) % 7));
@@ -63,21 +88,17 @@ export default function Stats() {
   const weeks = Array.from({ length: HEAT_WEEKS }, (_, w) => Array.from({ length: 7 }, (_, d) => addDays(first, w * 7 + d)));
 
   // Chapitres à renforcer : dossiers (au moins 3 cartes vues) classés par part de cartes fragiles.
-  const health = healthByDeck(data.cards, today);
   const weakFolders = data.decks
     .map((d) => ({ d, h: health.get(d.id) }))
     .filter((x): x is { d: (typeof data.decks)[number]; h: Health } => !!x.h && x.h.seen >= 3 && x.h.fragile > 0)
     .sort((a, b) => b.h.fragile / b.h.seen - a.h.fragile / a.h.seen || b.h.fragile - a.h.fragile)
     .slice(0, 8);
 
-  const suspended = data.allCards.length - total;
-  const leeches = data.cards.filter(isLeech).length;
-
   const tiles: [string, string][] = [
-    ["Aujourd’hui", `${todays.length}`],
-    ["Réussite", todays.length ? `${Math.round((correct / todays.length) * 100)} %` : "—"],
-    ["Difficiles", `${hard}`],
-    ["Temps moyen", todays.length ? `${avgSec} s` : "—"],
+    ["Aujourd’hui", `${t.count}`],
+    ["Réussite", t.count ? `${Math.round((t.correct / t.count) * 100)} %` : "—"],
+    ["Difficiles", `${t.hard}`],
+    ["Temps moyen", t.count ? `${avgSec} s` : "—"],
     ["Série", `🔥 ${streak} j`],
     ["Cartes actives", `${total}`],
     ["🩸 Rebelles", `${leeches}`],
