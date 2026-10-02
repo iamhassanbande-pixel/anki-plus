@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { DEFAULT_SETTINGS, loadSettings, saveSettings, type Settings } from "@/lib/settings";
+import { FsrsOptimizer } from "@/components/FsrsOptimizer";
 
 function Row({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
@@ -55,6 +56,8 @@ export default function SettingsPage() {
       >
         <input type="range" min={80} max={97} value={Math.round(s.retention * 100)} onChange={(e) => update({ retention: Number(e.target.value) / 100 })} className="w-32" />
       </Row>
+
+      <FsrsOptimizer settings={s} onChange={update} />
 
       <h2 className="pt-2 text-sm font-semibold uppercase tracking-wide text-muted">Révision sur téléphone</h2>
       <Row label="Noter en glissant la carte" hint="← à revoir · → bon · ↑ facile · ↓ difficile, une fois la réponse affichée. Les boutons restent disponibles.">

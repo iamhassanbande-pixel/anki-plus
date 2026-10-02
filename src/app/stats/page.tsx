@@ -5,7 +5,10 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { Rating } from "ts-fsrs";
 import { db } from "@/lib/db";
 import { addCard, emptyHealth, type Health } from "@/lib/health";
-import { isLeech } from "@/lib/session";
+import { isLeech, subjectOf } from "@/lib/session";
+import { loadSettings } from "@/lib/settings";
+import { retentionWindows, timeBySubject, weeklyReport, type ReviewPoint } from "@/lib/stats";
+import { RetentionCard, SubjectTimeCard, WeeklyReportCard } from "@/components/StatsInsights";
 import { State } from "@/lib/scheduler";
 
 const dayKey = (d: Date) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
@@ -17,20 +20,25 @@ const FORECAST_DAYS = 14;
 
 /** Fenêtre d'historique lue pour le calendrier et la série (plus que le calendrier affiché : la série peut être longue). */
 const HISTORY_DAYS = 400;
+/** Fenêtre des statistiques détaillées (rétention réelle, temps par matière, rapport de la semaine). */
+const DETAIL_DAYS = 100;
 
 export default function Stats() {
   // Tout est calculé en un passage (curseurs) : l'historique peut compter des dizaines de milliers de révisions.
   const data = useLiveQuery(async () => {
     const now = new Date();
     const base = startOfDay(now);
-    const decks = await db.decks.toArray();
+    const [decks, settings] = await Promise.all([db.decks.toArray(), loadSettings()]);
 
+    const points: ReviewPoint[] = [];
+    const detailSince = addDays(base, -DETAIL_DAYS).getTime();
     const perDay = new Map<string, number>();
     const t = { count: 0, correct: 0, hard: 0, ms: 0 };
     const todayKey = dayKey(now);
     await db.reviews.where("reviewedAt").aboveOrEqual(addDays(base, -HISTORY_DAYS)).each((r) => {
       const k = dayKey(r.reviewedAt);
       perDay.set(k, (perDay.get(k) ?? 0) + 1);
+      if (r.reviewedAt.getTime() >= detailSince) points.push({ t: r.reviewedAt.getTime(), rating: r.rating, ms: r.durationMs, state: r.state, ivl: r.ivl, cardId: r.cardId });
       if (k === todayKey) {
         t.count++;
         if (r.rating !== Rating.Again) t.correct++;
@@ -45,7 +53,9 @@ export default function Stats() {
     let total = 0;
     let leeches = 0;
     let suspended = 0;
+    const deckOfCard = new Map<string, string>();
     await db.cards.each((c) => {
+      deckOfCard.set(c.id, c.deckId);
       let h = health.get(c.deckId);
       if (!h) health.set(c.deckId, (h = emptyHealth()));
       addCard(h, c, now);
@@ -62,7 +72,20 @@ export default function Stats() {
       else if (c.fsrs.scheduled_days < 21) comp.jeunes++;
       else comp.mûres++;
     });
-    return { decks, perDay, t, forecastCounts, comp, health, total, leeches, suspended };
+    const nowMs = now.getTime();
+    const deckName = new Map(decks.map((d) => [d.id, d.name]));
+    const subjectOfCard = (cardId: string) => {
+      const name = deckName.get(deckOfCard.get(cardId) ?? "");
+      return name ? subjectOf(name, 0) : undefined;
+    };
+    return {
+      decks, perDay, t, forecastCounts, comp, health, total, leeches, suspended,
+      retention: retentionWindows(points, nowMs),
+      targetRetention: settings.retention,
+      week: weeklyReport(points, nowMs),
+      timeWeek: timeBySubject(points, subjectOfCard, nowMs, 7),
+      timeMonth: timeBySubject(points, subjectOfCard, nowMs, 30),
+    };
   }, []);
   if (!data) return null;
 
@@ -116,6 +139,10 @@ export default function Stats() {
           </div>
         ))}
       </div>
+
+      <WeeklyReportCard report={data.week} />
+      <RetentionCard windows={data.retention} target={data.targetRetention} />
+      <SubjectTimeCard week={data.timeWeek} month={data.timeMonth} />
 
       {weakFolders.length > 0 && (
         <section className="rounded-xl border border-border bg-card p-4">

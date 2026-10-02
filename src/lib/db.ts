@@ -75,6 +75,8 @@ export interface ReviewRec extends Syncable {
   durationMs: number;
   /** État FSRS de la carte avant la réponse (0 = nouvelle). Absent des anciennes entrées. */
   state?: number;
+  /** Intervalle (jours) de la carte avant la réponse : sert à isoler les cartes « anciennes ». Absent des anciennes entrées. */
+  ivl?: number;
 }
 
 export interface SettingRec extends Syncable {

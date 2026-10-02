@@ -15,6 +15,8 @@ import { haptic } from "@/lib/haptics";
 import { MathText } from "@/components/MathText";
 
 const EXTRA_MS = 5 * 60_000;
+/** Débordement toléré avant de considérer que la page défile (zone sûre en haut des iPhone à encoche, etc.). */
+const SCROLL_TOLERANCE_PX = 72;
 
 interface Engine {
   mode: "daily" | "focus";
@@ -235,7 +237,7 @@ function ReviewInner() {
     haptic("tap", cfg.haptics);
     setRevealed(true);
     // Les glissements haut/bas ne sont permis que si la page ne défile pas (sinon ils sont réservés au défilement).
-    setTimeout(() => setCanVertical(document.documentElement.scrollHeight <= window.innerHeight + 4), 80);
+    setTimeout(() => setCanVertical(document.documentElement.scrollHeight - window.innerHeight <= SCROLL_TOLERANCE_PX), 80);
   }, [item, cfg.retention, cfg.retentionByDeck, cfg.haptics]);
 
   const grade = useCallback(
@@ -434,7 +436,11 @@ function ReviewInner() {
     if (!swipeOn || (e.target as HTMLElement).closest("button, a, input, textarea, select")) return;
     startRef.current = { x: e.clientX, y: e.clientY };
     crossedRef.current = false;
-    e.currentTarget.setPointerCapture(e.pointerId);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId); // garde le glissement même si le doigt sort de la zone
+    } catch {
+      // sans capture, le glissement fonctionne quand même tant que le doigt reste sur la carte
+    }
   };
   const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const s0 = startRef.current;
@@ -461,7 +467,7 @@ function ReviewInner() {
   const dragLabel = drag ? SWIPE_LABEL[directionGrade(drag.dx, drag.dy)] : null;
 
   return (
-    <div className="flex min-h-[calc(100dvh-2rem)] flex-col">
+    <div className="flex min-h-[calc(100dvh-8rem)] flex-col">
       <header className="flex items-center justify-between text-sm text-muted">
         <Link href="/" className="py-2">✕ Quitter</Link>
         {mode === "daily" ? (

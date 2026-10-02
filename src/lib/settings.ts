@@ -1,5 +1,6 @@
 import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "./db";
+import { setFsrsWeights } from "./fsrs-weights";
 
 export interface Settings {
   /** Durée de la session quotidienne. */
@@ -18,6 +19,10 @@ export interface Settings {
   swipeGrading: boolean;
   /** Légère vibration à l'affichage de la réponse, au glissement et à la note. */
   haptics: boolean;
+  /** Paramètres FSRS optimisés sur ton historique (21 poids) ; absents : valeurs par défaut. */
+  fsrsParams?: number[];
+  /** Résultat de la dernière optimisation appliquée. */
+  fsrsInfo?: { at: string; reviews: number; lossBefore: number; lossAfter: number };
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -35,10 +40,14 @@ const KEY = "app";
 
 export async function loadSettings(): Promise<Settings> {
   const rec = await db.settings.get(KEY);
-  return { ...DEFAULT_SETTINGS, ...((rec?.value as Partial<Settings>) ?? {}) };
+  const s = { ...DEFAULT_SETTINGS, ...((rec?.value as Partial<Settings>) ?? {}) };
+  // Chaque écran lit les réglages avant de planifier : les paramètres FSRS personnalisés sont activés ici (et synchronisés).
+  setFsrsWeights(s.fsrsParams);
+  return s;
 }
 
 export async function saveSettings(s: Settings) {
+  setFsrsWeights(s.fsrsParams);
   await db.settings.put({ key: KEY, value: s });
 }
 

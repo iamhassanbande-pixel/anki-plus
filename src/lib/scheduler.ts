@@ -1,5 +1,6 @@
 import { fsrs, generatorParameters, Rating, State, type FSRS, type Grade } from "ts-fsrs";
 import { db, type CardRec } from "./db";
+import { getFsrsWeights, weightsKey } from "./fsrs-weights";
 import { newId } from "./id";
 import { DEFAULT_SETTINGS } from "./settings";
 
@@ -11,12 +12,15 @@ export const GRADES: { grade: Grade; label: string; style: string }[] = [
 ];
 
 // Le fuzz et l'échéance sont gérés ici (lissage de charge), pas par ts-fsrs.
-const cache = new Map<number, FSRS>();
+const cache = new Map<string, FSRS>();
 function scheduler(retention: number): FSRS {
-  const key = Math.round(retention * 1000);
+  const r = Math.round(retention * 1000);
+  const key = `${r}|${weightsKey()}`;
   let s = cache.get(key);
   if (!s) {
-    s = fsrs(generatorParameters({ request_retention: key / 1000, enable_fuzz: false }));
+    const w = getFsrsWeights();
+    // Paramètres personnalisés (optimisation sur l'historique) si présents, sinon valeurs par défaut de FSRS.
+    s = fsrs(generatorParameters({ request_retention: r / 1000, enable_fuzz: false, ...(w ? { w: [...w] } : {}) }));
     cache.set(key, s);
   }
   return s;
@@ -111,7 +115,7 @@ export async function reviewCard(
     // Seuls les champs de planification sont écrits : un déplacement ou une synchro survenus pendant la session ne sont pas écrasés.
     await db.cards.update(card.id, { fsrs: next, due: next.due, lastRating: grade });
     const id = newId();
-    await db.reviews.add({ id, cardId: card.id, rating: grade, reviewedAt: now, durationMs, state: card.fsrs.state });
+    await db.reviews.add({ id, cardId: card.id, rating: grade, reviewedAt: now, durationMs, state: card.fsrs.state, ivl: card.fsrs.scheduled_days });
     return id;
   });
   return { card: updated, reviewId };
