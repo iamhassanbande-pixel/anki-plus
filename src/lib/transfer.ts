@@ -17,6 +17,64 @@ export async function exportBackup(): Promise<string> {
   return JSON.stringify({ app: "anki-plus", version: BACKUP_VERSION, exportedAt: new Date().toISOString(), decks, notes, cards, reviews, images, settings });
 }
 
+// ---------- rappel de sauvegarde ----------
+
+const BACKUP_KEY = "backup";
+const REMIND_AFTER_DAYS = 7;
+const MIN_NOTES_FOR_REMINDER = 10;
+
+export interface BackupInfo {
+  /** Dernière sauvegarde réussie (ISO). */
+  lastAt?: string;
+  /** « Plus tard » : pas de rappel avant cette date (ISO). */
+  snoozedUntil?: string;
+}
+
+export async function loadBackupInfo(): Promise<BackupInfo> {
+  return ((await db.settings.get(BACKUP_KEY))?.value as BackupInfo | undefined) ?? {};
+}
+
+async function saveBackupInfo(patch: BackupInfo) {
+  await db.settings.put({ key: BACKUP_KEY, value: { ...(await loadBackupInfo()), ...patch } });
+}
+
+export const snoozeBackupReminder = (days = 1) => saveBackupInfo({ snoozedUntil: new Date(Date.now() + days * 86_400_000).toISOString() });
+
+/** Faut-il rappeler de sauvegarder ? `days` = ancienneté de la dernière sauvegarde (null : jamais). */
+export function backupReminder(info: BackupInfo, noteCount: number, now = new Date()): { days: number | null } | null {
+  if (noteCount < MIN_NOTES_FOR_REMINDER) return null;
+  if (info.snoozedUntil && new Date(info.snoozedUntil) > now) return null;
+  if (!info.lastAt) return { days: null };
+  const days = Math.floor((now.getTime() - new Date(info.lastAt).getTime()) / 86_400_000);
+  return days >= REMIND_AFTER_DAYS ? { days } : null;
+}
+
+/**
+ * Enregistre la sauvegarde : feuille de partage si disponible (iPhone : « Enregistrer dans Fichiers »,
+ * AirDrop, iCloud…), sinon téléchargement. Renvoie false si l'utilisateur annule.
+ */
+export async function downloadBackup(): Promise<boolean> {
+  const json = await exportBackup();
+  const name = `anki-plus-${new Date().toISOString().slice(0, 10)}.json`;
+  const file = new File([json], name, { type: "application/json" });
+  if (typeof navigator.canShare === "function" && navigator.canShare({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file], title: "Sauvegarde Anki+" });
+    } catch (e) {
+      if (e instanceof DOMException && e.name === "AbortError") return false;
+      throw e;
+    }
+  } else {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(file);
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+  }
+  await saveBackupInfo({ lastAt: new Date().toISOString(), snoozedUntil: undefined });
+  return true;
+}
+
 const toDate = (v: unknown) => new Date(v as string);
 
 /** Remplace TOUTES les données par celles de la sauvegarde. */

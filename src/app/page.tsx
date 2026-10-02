@@ -4,9 +4,11 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db, deleteFolder, ensureDeckPath, renameFolder, SEP } from "@/lib/db";
-import { buildTree, visibleRows, type DeckCounts, type FolderNode } from "@/lib/folders";
+import { buildTree, visibleRows, type FolderNode } from "@/lib/folders";
+import { healthByDeck, type Health } from "@/lib/health";
 import { medianCardMs, planStats } from "@/lib/session";
 import { loadDaily, loadSettings } from "@/lib/settings";
+import { BackupBanner } from "@/components/BackupBanner";
 import { State, startOfDay } from "@/lib/scheduler";
 
 function readExpanded(): Set<string> {
@@ -18,6 +20,30 @@ function readExpanded(): Set<string> {
 }
 
 const minutes = (ms: number) => Math.max(0, Math.ceil(ms / 60000));
+
+/** « 26 cartes · 4 fragiles » + barre d'avancement : maîtrisées / jeunes / en apprentissage / nouvelles. */
+function FolderMeta({ s }: { s: Health }) {
+  const seg = [
+    { n: s.mature, cls: "bg-green-600", label: "maîtrisées" },
+    { n: s.young, cls: "bg-sky-400", label: "jeunes" },
+    { n: s.learning, cls: "bg-orange-500", label: "en apprentissage" },
+    { n: s.fresh, cls: "bg-zinc-300 dark:bg-zinc-600", label: "nouvelles" },
+  ];
+  return (
+    <>
+      <p className="text-xs text-muted">
+        {s.total} carte{s.total > 1 ? "s" : ""}
+        {s.fragile > 0 && <span className="text-orange-600"> · {s.fragile} fragile{s.fragile > 1 ? "s" : ""}</span>}
+        {s.suspended > 0 && <span> · {s.suspended} suspendue{s.suspended > 1 ? "s" : ""}</span>}
+      </p>
+      {s.total > 0 && (
+        <div className="mt-1 flex h-1.5 overflow-hidden rounded-full bg-border" role="img" aria-label={seg.map((x) => `${x.n} ${x.label}`).join(", ")}>
+          {seg.map((x) => x.n > 0 && <div key={x.label} className={x.cls} style={{ width: `${(x.n / s.total) * 100}%` }} />)}
+        </div>
+      )}
+    </>
+  );
+}
 
 export default function Home() {
   const [name, setName] = useState("");
@@ -37,23 +63,18 @@ export default function Home() {
     const reviewsToday = await db.reviews.where("reviewedAt").aboveOrEqual(todayStart).toArray();
     const recent = await db.reviews.orderBy("reviewedAt").reverse().limit(200).toArray();
 
-    const counts = new Map<number, DeckCounts>();
+    const health = healthByDeck(cards, now, settings.retention);
+    const active = cards.filter((c) => !c.suspended);
     const tags = new Map<string, number>();
     const noteTags = new Map(notes.map((n) => [n.id, n.tags]));
-    for (const c of cards) {
-      const s = counts.get(c.deckId) ?? { total: 0, due: 0 };
-      s.total++;
-      if (c.fsrs.state !== State.New && c.due <= now) {
-        s.due++;
-        for (const t of noteTags.get(c.noteId) ?? []) tags.set(t, (tags.get(t) ?? 0) + 1);
-      }
-      counts.set(c.deckId, s);
+    for (const c of active) {
+      if (c.fsrs.state !== State.New && c.due <= now) for (const t of noteTags.get(c.noteId) ?? []) tags.set(t, (tags.get(t) ?? 0) + 1);
     }
     for (const n of notes) for (const t of n.tags) if (!tags.has(t)) tags.set(t, 0);
 
     const budgetMs = settings.dailyMinutes * 60_000 + daily.extraMs;
     const remainingMs = Math.max(0, budgetMs - daily.spentMs);
-    const plan = planStats(cards, {
+    const plan = planStats(active, {
       now,
       newDoneToday: reviewsToday.filter((r) => r.state === State.New).length,
       newPerDay: settings.newPerDay,
@@ -62,7 +83,7 @@ export default function Home() {
     });
     return {
       decks,
-      counts,
+      health,
       plan,
       remainingMs,
       budgetMs,
@@ -72,7 +93,7 @@ export default function Home() {
     };
   }, []);
 
-  const tree = useMemo(() => (data ? buildTree(data.decks, data.counts) : []), [data]);
+  const tree = useMemo(() => (data ? buildTree(data.decks, data.health) : []), [data]);
   const rows = useMemo(() => visibleRows(tree, expanded), [tree, expanded]);
 
   function toggle(path: string) {
@@ -105,7 +126,8 @@ export default function Home() {
   }
 
   async function remove(n: FolderNode) {
-    if (!confirm(`Supprimer « ${n.path.replaceAll(SEP, " › ")} », ses sous-dossiers et ${n.total} carte(s) ?`)) return;
+    const count = n.stats.total + n.stats.suspended;
+    if (!confirm(`Supprimer « ${n.path.replaceAll(SEP, " › ")} », ses sous-dossiers et ${count} carte(s) ?`)) return;
     await deleteFolder(n.path);
     setMenu(null);
   }
@@ -122,6 +144,8 @@ export default function Home() {
         <h1 className="text-2xl font-bold">Anki+</h1>
         <Link href="/settings" aria-label="Réglages" className="p-2 text-xl">⚙️</Link>
       </header>
+
+      <BackupBanner />
 
       <section className="rounded-2xl border border-border bg-card p-5 text-center">
         <p className="text-sm font-medium uppercase tracking-wide text-muted">Session du jour · {minutes(data.budgetMs)} min</p>
@@ -169,12 +193,12 @@ export default function Home() {
                 {n.deck ? (
                   <Link href={`/review?mode=focus&deck=${n.deck.id}`} className="min-w-0 flex-1 py-1">
                     <p className="truncate font-medium">{n.name}</p>
-                    <p className="text-xs text-muted">{n.total} carte{n.total > 1 ? "s" : ""}</p>
+                    <FolderMeta s={n.stats} />
                   </Link>
                 ) : (
                   <div className="min-w-0 flex-1 py-1"><p className="truncate font-medium">{n.name}</p></div>
                 )}
-                <span className={`rounded-full px-2.5 py-0.5 text-sm font-semibold ${n.due ? "bg-sky-600 text-white" : "bg-border text-muted"}`}>{n.due}</span>
+                <span className={`rounded-full px-2.5 py-0.5 text-sm font-semibold ${n.stats.due ? "bg-sky-600 text-white" : "bg-border text-muted"}`}>{n.stats.due}</span>
                 <button onClick={() => setMenu(menu === n.path ? null : n.path)} aria-label="Actions" className="px-2 py-2 text-muted">⋯</button>
               </div>
               {menu === n.path && (

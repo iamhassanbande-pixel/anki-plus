@@ -5,57 +5,8 @@ import "katex/dist/katex.min.css";
 import { Fragment, type ReactNode } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { mathematicaToLatex } from "@/lib/mathematica";
+import { splitClozes, splitMath } from "@/lib/mathtext";
 import { db } from "@/lib/db";
-
-type Part = { kind: "text"; value: string } | { kind: "cloze"; value: string; num: number };
-
-/** Découpe le texte en morceaux normaux et trous {{cN::…}} (accolades imbriquées gérées). */
-export function splitClozes(text: string): Part[] {
-  const parts: Part[] = [];
-  const re = /\{\{c(\d+)::/g;
-  let last = 0;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(text))) {
-    const start = m.index + m[0].length;
-    let depth = 0;
-    let end = -1;
-    for (let i = start; i < text.length; i++) {
-      if (text[i] === "{") depth++;
-      else if (text[i] === "}") {
-        if (depth > 0) depth--;
-        else if (text[i + 1] === "}") { end = i; break; }
-      }
-    }
-    if (end < 0) break;
-    if (m.index > last) parts.push({ kind: "text", value: text.slice(last, m.index) });
-    parts.push({ kind: "cloze", value: text.slice(start, end), num: Number(m[1]) });
-    last = end + 2;
-    re.lastIndex = last;
-  }
-  if (last < text.length) parts.push({ kind: "text", value: text.slice(last) });
-  return parts;
-}
-
-type Seg = { kind: "text" | "inline" | "display"; value: string };
-
-function splitMath(text: string): Seg[] {
-  const segs: Seg[] = [];
-  let i = 0;
-  let buf = "";
-  const flush = () => { if (buf) { segs.push({ kind: "text", value: buf }); buf = ""; } };
-  while (i < text.length) {
-    if (text.startsWith("$$", i)) {
-      const j = text.indexOf("$$", i + 2);
-      if (j > 0) { flush(); segs.push({ kind: "display", value: text.slice(i + 2, j) }); i = j + 2; continue; }
-    } else if (text[i] === "$") {
-      const j = text.indexOf("$", i + 1);
-      if (j > 0) { flush(); segs.push({ kind: "inline", value: text.slice(i + 1, j) }); i = j + 1; continue; }
-    }
-    buf += text[i++];
-  }
-  flush();
-  return segs;
-}
 
 function Formula({ src, display, mathematica }: { src: string; display: boolean; mathematica: boolean }) {
   let latex = src;

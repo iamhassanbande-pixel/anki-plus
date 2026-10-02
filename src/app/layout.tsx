@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { Nav } from "@/components/Nav";
 import { SWRegister } from "@/components/SWRegister";
+import { StorageGuard } from "@/components/StorageGuard";
 
 export const metadata: Metadata = {
   title: "Anki+",
@@ -22,6 +23,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <main className="mx-auto w-full max-w-xl px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-28">{children}</main>
         <Nav />
         <SWRegister />
+        <StorageGuard />
       </body>
     </html>
   );

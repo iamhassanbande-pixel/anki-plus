@@ -43,6 +43,8 @@ export interface CardRec {
   fsrs: FsrsCard;
   /** Dernière réponse donnée (1 = À revoir … 4 = Facile). */
   lastRating?: Grade;
+  /** Carte mise de côté : jamais proposée tant qu'elle n'est pas réactivée. */
+  suspended?: boolean;
 }
 
 export interface ImageRec {
@@ -197,6 +199,10 @@ export const moveNote = (id: number, deckId: number) =>
     await db.notes.update(id, { deckId });
     await syncCards(id);
   });
+
+/** Suspend ou réactive toutes les cartes d'une note. */
+export const setNoteSuspended = (noteId: number, suspended: boolean) =>
+  db.cards.where("noteId").equals(noteId).modify({ suspended });
 
 export async function duplicateNote(id: number): Promise<number | undefined> {
   const n = await db.notes.get(id);

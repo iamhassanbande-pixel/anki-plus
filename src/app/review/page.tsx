@@ -4,9 +4,9 @@ import Link from "next/link";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Rating, type Grade } from "ts-fsrs";
-import { db, deckFamily, SEP, type CardRec } from "@/lib/db";
+import { db, deckFamily, SEP, setNoteSuspended, type CardRec } from "@/lib/db";
 import { GRADES, previewIntervals, reviewCard, startOfDay, State, undoReview } from "@/lib/scheduler";
-import { medianCardMs, pickDaily, pickFocus, planStats, subjectOf, type Cand, type DailyState, type FocusState } from "@/lib/session";
+import { isLeech, medianCardMs, pickDaily, pickFocus, planStats, subjectOf, type Cand, type DailyState, type FocusState } from "@/lib/session";
 import { loadDaily, loadSettings, saveDaily, type Settings } from "@/lib/settings";
 import { MathText } from "@/components/MathText";
 
@@ -123,7 +123,7 @@ function ReviewInner() {
       const ids = deck === "all" ? decks.map((d) => d.id) : deckFamily(decks, Number(deck));
       const scopeDepth = deck === "all" ? 0 : (deckName.get(Number(deck)) ?? "").split(SEP).length;
 
-      let cards = (await db.cards.where("deckId").anyOf(ids).toArray()).filter((c) => notes.has(c.noteId));
+      let cards = (await db.cards.where("deckId").anyOf(ids).toArray()).filter((c) => notes.has(c.noteId) && !c.suspended);
       if (tag) cards = cards.filter((c) => notes.get(c.noteId)!.tags.includes(tag));
       const pool: Cand[] = cards.map((card) => {
         const name = deckName.get(card.deckId) ?? "";
@@ -259,6 +259,19 @@ function ReviewInner() {
     },
     [item, busy, advance, persist, finish],
   );
+
+  /** Met de côté la note de la carte affichée (toutes ses cartes) et passe à la suivante. */
+  const suspendCurrent = useCallback(async () => {
+    const e = engine.current;
+    if (!e || !item || busy) return;
+    setBusy(true);
+    await setNoteSuspended(item.note.id, true);
+    e.pool = e.pool.filter((c) => c.note.id !== item.note.id);
+    lastRef.current = null;
+    setCanUndo(false);
+    setBusy(false);
+    advance();
+  }, [item, busy, advance]);
 
   const undo = useCallback(async () => {
     const e = engine.current;
@@ -416,6 +429,15 @@ function ReviewInner() {
         <>
           <div className="flex flex-1 flex-col justify-center gap-4 py-6" onClick={() => !revealed && !isTyped && reveal()}>
             <p className="text-center text-xs text-muted">{item.deckName.replaceAll(SEP, " › ")}</p>
+            {isLeech(card) && (
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-red-500/60 bg-red-500/10 px-3 py-2 text-sm text-red-700 dark:text-red-300">
+                <span>🩸 Carte rebelle : {card.fsrs.lapses} oublis. Reformule-la ou mets-la de côté.</span>
+                <span className="flex shrink-0 gap-3">
+                  <Link href={`/edit?id=${note.id}`} className="font-medium underline">Modifier</Link>
+                  <button onClick={suspendCurrent} disabled={busy} className="font-medium underline">Suspendre</button>
+                </span>
+              </div>
+            )}
             <div className="rounded-2xl border border-border bg-card p-5 text-xl leading-relaxed">
               {cloze ? <MathText text={note.front} mathematica={m} active={card.ord} reveal={revealed} /> : <MathText text={question} mathematica={m} />}
             </div>

@@ -1,7 +1,8 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
+import { formulaProblems } from "@/lib/formulas";
 import { clozeNumbers, createNote, db, findDuplicate, parseTags, updateNote, type Note, type NoteType } from "@/lib/db";
 import { storeImage } from "@/lib/images";
 import { MathText } from "@/components/MathText";
@@ -55,6 +56,7 @@ export function NoteForm({ note, onSaved }: { note?: Note; onSaved?: () => void 
 
   const current = decks && decks.some((d) => d.id === deckId) ? deckId : decks?.[0]?.id ?? null;
   const isCloze = clozeNumbers(front).length > 0;
+  const problems = useMemo(() => [...formulaProblems(front, mathematica), ...formulaProblems(back, mathematica)], [front, back, mathematica]);
 
   function insert(snippet: string) {
     const el = active === "front" ? frontRef.current : backRef.current;
@@ -167,6 +169,11 @@ export function NoteForm({ note, onSaved }: { note?: Note; onSaved?: () => void 
 
       <input value={tags} onChange={(e) => setTags(e.target.value)} placeholder="Tags : analyse examen" className="field" />
 
+      {problems.length > 0 && (
+        <ul className="space-y-1 rounded-xl border border-orange-500 bg-orange-500/10 p-3 text-sm text-orange-700 dark:text-orange-300">
+          {problems.map((p, i) => <li key={i}>⚠ <code>{p.src}</code> : {p.message}</li>)}
+        </ul>
+      )}
       {error && <p className="text-sm text-red-600">{error}</p>}
       <button className="btn w-full bg-sky-600 disabled:opacity-40" disabled={!front.trim()}>{note ? "Enregistrer" : "Ajouter la carte"}</button>
       {saved > 0 && <p className="text-center text-sm text-green-600">✓ {saved} note{saved > 1 ? "s" : ""} ajoutée{saved > 1 ? "s" : ""}</p>}

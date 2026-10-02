@@ -1,8 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { useLiveQuery } from "dexie-react-hooks";
 import { Rating } from "ts-fsrs";
 import { db } from "@/lib/db";
+import { healthByDeck, type Health } from "@/lib/health";
+import { isLeech } from "@/lib/session";
 import { State } from "@/lib/scheduler";
 
 const dayKey = (d: Date) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
@@ -14,8 +17,8 @@ const FORECAST_DAYS = 14;
 
 export default function Stats() {
   const data = useLiveQuery(async () => {
-    const [reviews, cards] = await Promise.all([db.reviews.toArray(), db.cards.toArray()]);
-    return { reviews, cards };
+    const [reviews, allCards, decks] = await Promise.all([db.reviews.toArray(), db.cards.toArray(), db.decks.toArray()]);
+    return { reviews, allCards, cards: allCards.filter((c) => !c.suspended), decks };
   }, []);
   if (!data) return null;
 
@@ -59,13 +62,26 @@ export default function Stats() {
   const maxH = Math.max(1, ...perDay.values());
   const weeks = Array.from({ length: HEAT_WEEKS }, (_, w) => Array.from({ length: 7 }, (_, d) => addDays(first, w * 7 + d)));
 
+  // Chapitres à renforcer : dossiers (au moins 3 cartes vues) classés par part de cartes fragiles.
+  const health = healthByDeck(data.cards, today);
+  const weakFolders = data.decks
+    .map((d) => ({ d, h: health.get(d.id) }))
+    .filter((x): x is { d: (typeof data.decks)[number]; h: Health } => !!x.h && x.h.seen >= 3 && x.h.fragile > 0)
+    .sort((a, b) => b.h.fragile / b.h.seen - a.h.fragile / a.h.seen || b.h.fragile - a.h.fragile)
+    .slice(0, 8);
+
+  const suspended = data.allCards.length - total;
+  const leeches = data.cards.filter(isLeech).length;
+
   const tiles: [string, string][] = [
     ["Aujourd’hui", `${todays.length}`],
     ["Réussite", todays.length ? `${Math.round((correct / todays.length) * 100)} %` : "—"],
     ["Difficiles", `${hard}`],
     ["Temps moyen", todays.length ? `${avgSec} s` : "—"],
     ["Série", `🔥 ${streak} j`],
-    ["Total cartes", `${total}`],
+    ["Cartes actives", `${total}`],
+    ["🩸 Rebelles", `${leeches}`],
+    ["⏸ Suspendues", `${suspended}`],
   ];
 
   return (
@@ -79,6 +95,28 @@ export default function Stats() {
           </div>
         ))}
       </div>
+
+      {weakFolders.length > 0 && (
+        <section className="rounded-xl border border-border bg-card p-4">
+          <p className="mb-3 text-sm text-muted">Chapitres à renforcer</p>
+          <ul className="space-y-3">
+            {weakFolders.map(({ d, h }) => (
+              <li key={d.id}>
+                <Link href={`/review?mode=focus&deck=${d.id}`} className="block">
+                  <div className="flex items-baseline justify-between gap-3">
+                    <span className="truncate font-medium">{d.name.replaceAll("::", " › ")}</span>
+                    <span className="shrink-0 text-sm text-orange-600">{h.fragile}/{h.seen} fragiles</span>
+                  </div>
+                  <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-border">
+                    <div className="h-full bg-orange-500" style={{ width: `${(h.fragile / h.seen) * 100}%` }} />
+                  </div>
+                </Link>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-3 text-xs text-muted">Touche un chapitre pour t’y entraîner.</p>
+        </section>
+      )}
 
       <section className="rounded-xl border border-border bg-card p-4">
         <p className="mb-3 text-sm text-muted">Révisions à venir ({FORECAST_DAYS} jours)</p>

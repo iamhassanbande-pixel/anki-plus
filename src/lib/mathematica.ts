@@ -26,7 +26,7 @@ function tokenize(src: string): Tok[] {
     let m: RegExpMatchArray | null;
     if ((m = src.slice(i).match(/^\d+(\.\d+)?/))) { out.push({ k: "num", v: m[0] }); i += m[0].length; continue; }
     if ((m = src.slice(i).match(/^\\\[([A-Za-z]+)\]/))) { out.push({ k: "id", v: "\\" + m[1] }); i += m[0].length; continue; }
-    if ((m = src.slice(i).match(/^[A-Za-z][A-Za-z0-9]*/))) { out.push({ k: "id", v: m[0] }); i += m[0].length; continue; }
+    if ((m = src.slice(i).match(/^\p{L}[\p{L}0-9]*/u))) { out.push({ k: "id", v: m[0] }); i += m[0].length; continue; }
     if (c === '"') {
       const j = src.indexOf('"', i + 1);
       if (j < 0) throw new Error("Chaîne non terminée");
@@ -169,7 +169,20 @@ const GREEK = [
 ];
 const GREEK_UP = ["Gamma", "Delta", "Theta", "Lambda", "Xi", "Pi", "Sigma", "Phi", "Psi", "Omega"];
 
+const GREEK_CHARS: Record<string, string> = {
+  α: "\\alpha", β: "\\beta", γ: "\\gamma", δ: "\\delta", ε: "\\epsilon", ζ: "\\zeta", η: "\\eta", θ: "\\theta", ι: "\\iota", κ: "\\kappa",
+  λ: "\\lambda", μ: "\\mu", ν: "\\nu", ξ: "\\xi", π: "\\pi", ρ: "\\rho", σ: "\\sigma", τ: "\\tau", υ: "\\upsilon", φ: "\\phi", χ: "\\chi",
+  ψ: "\\psi", ω: "\\omega", Γ: "\\Gamma", Δ: "\\Delta", Θ: "\\Theta", Λ: "\\Lambda", Ξ: "\\Xi", Σ: "\\Sigma", Φ: "\\Phi", Ψ: "\\Psi", Ω: "\\Omega",
+};
+
+/** Symboles tapés au clavier (iPhone) → équivalents que le convertisseur comprend. */
+const KEYBOARD_SYMBOLS: [RegExp, string][] = [
+  [/²/g, "^2"], [/³/g, "^3"], [/[×·]/g, "*"], [/÷/g, "/"], [/[−–]/g, "-"],
+  [/≤/g, "<="], [/≥/g, ">="], [/≠/g, "!="], [/→/g, "->"], [/∞/g, " Infinity "],
+];
+
 function symTex(v: string): string {
+  if (GREEK_CHARS[v]) return GREEK_CHARS[v];
   if (v.startsWith("\\")) {
     const name = v.slice(1);
     const lower = name.toLowerCase();
@@ -279,6 +292,7 @@ function callTex(n: Extract<N, { t: "call" }>, prec: number): string {
     case "Abs": if (a.length === 1) return `\\left|${tex(a[0])}\\right|`; break;
     case "Floor": if (a.length === 1) return `\\left\\lfloor ${tex(a[0])}\\right\\rfloor`; break;
     case "Ceiling": if (a.length === 1) return `\\left\\lceil ${tex(a[0])}\\right\\rceil`; break;
+    case "Subscript": if (a.length === 2) return `${tex(a[0], 4)}_{${tex(a[1])}}`; break;
     case "Binomial": if (a.length === 2) return `\\binom{${tex(a[0])}}{${tex(a[1])}}`; break;
     case "Log": if (a.length === 2) return `\\log_{${tex(a[0])}}\\left(${tex(a[1])}\\right)`; break;
     case "Integrate": {
@@ -323,7 +337,9 @@ function wrap2(s: string, need: boolean) {
 
 /** Convertit du Mathematica en LaTeX. Lève une erreur si l'expression est invalide. */
 export function mathematicaToLatex(src: string): string {
-  const toks = tokenize(src.trim());
+  let clean = src;
+  for (const [re, to] of KEYBOARD_SYMBOLS) clean = clean.replace(re, to);
+  const toks = tokenize(clean.trim());
   if (toks.length === 0) return "";
   return tex(new Parser(toks).parseAll());
 }

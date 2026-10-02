@@ -33,6 +33,14 @@ describe("mathematicaToLatex", () => {
     expect(m("Power[x, 2]")).toBe("x^{2}");
     expect(m("Rational[1, 2]")).toBe("\\frac{1}{2}");
   });
+  it("symboles du clavier iPhone", () => {
+    expect(m("x² + y³")).toBe("x^{2} + y^{3}");
+    expect(m("2π r")).toBe("2 \\pi r");
+    expect(m("2·3")).toBe("2 \\cdot 3");
+    expect(m("a × b")).toBe("a b");
+    expect(m("x ≤ ∞")).toBe("x \\le \\infty");
+    expect(m("Subscript[x, n] + θ")).toBe("x_{n} + \\theta");
+  });
   it("erreurs", () => {
     expect(() => m("Sqrt[")).toThrow();
     expect(() => m("x +")).toThrow();

@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "@/lib/db";
-import { exportBackup, importBackup, importRows, parseAnkiText, type AnkiRow } from "@/lib/transfer";
+import { downloadBackup, importBackup, importRows, loadBackupInfo, parseAnkiText, type AnkiRow } from "@/lib/transfer";
 
 export default function Data() {
   const decks = useLiveQuery(() => db.decks.orderBy("name").toArray(), []);
@@ -12,14 +12,22 @@ export default function Data() {
   const [deckId, setDeckId] = useState<number | null>(null);
   const [mathematica, setMathematica] = useState(false);
 
+  const backup = useLiveQuery(loadBackupInfo, []);
+  const [storage, setStorage] = useState<{ persisted: boolean; usedMb: number } | null>(null);
+
+  useEffect(() => {
+    if (!navigator.storage) return;
+    Promise.all([navigator.storage.persisted?.() ?? false, navigator.storage.estimate?.() ?? {}]).then(([persisted, est]) =>
+      setStorage({ persisted, usedMb: Math.round(((est as StorageEstimate).usage ?? 0) / 1e5) / 10 }),
+    );
+  }, []);
+
   async function download() {
-    const blob = new Blob([await exportBackup()], { type: "application/json" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = `anki-plus-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
-    setMsg("Sauvegarde téléchargée.");
+    try {
+      if (await downloadBackup()) setMsg("Sauvegarde enregistrée.");
+    } catch {
+      setMsg("La sauvegarde a échoué.");
+    }
   }
 
   async function restore(e: React.ChangeEvent<HTMLInputElement>) {
@@ -59,12 +67,36 @@ export default function Data() {
 
       <section className="space-y-3 rounded-xl border border-border bg-card p-4">
         <h2 className="font-semibold">Sauvegarde complète</h2>
-        <p className="text-sm text-muted">Paquets, cartes, images et historique, dans un seul fichier JSON. Les données restent dans ce navigateur : sauvegarde-les régulièrement.</p>
-        <button onClick={download} className="btn w-full bg-sky-600">Exporter</button>
+        <p className="text-sm text-muted">
+          Dossiers, cartes, images, historique et réglages, dans un seul fichier. Sur iPhone, choisis « Enregistrer dans Fichiers » (iCloud Drive) pour le garder à l’abri.
+        </p>
+        <p className="text-sm">
+          Dernière sauvegarde :{" "}
+          <b>{backup === undefined ? "…" : backup.lastAt ? new Date(backup.lastAt).toLocaleString("fr-FR", { dateStyle: "long", timeStyle: "short" }) : "jamais"}</b>
+        </p>
+        <button onClick={download} className="btn w-full bg-sky-600">Sauvegarder</button>
         <label className="btn block w-full cursor-pointer bg-zinc-600 text-center">
           Restaurer une sauvegarde
           <input type="file" accept="application/json,.json" onChange={restore} className="hidden" />
         </label>
+      </section>
+
+      <section className="space-y-2 rounded-xl border border-border bg-card p-4">
+        <h2 className="font-semibold">Stockage sur cet appareil</h2>
+        {storage ? (
+          <>
+            <p className="text-sm">
+              Protection contre l’effacement automatique : <b className={storage.persisted ? "text-green-600" : "text-orange-600"}>{storage.persisted ? "active" : "non garantie"}</b> · {storage.usedMb} Mo utilisés
+            </p>
+            {!storage.persisted && (
+              <p className="text-sm text-muted">
+                Sur iPhone, ajoute l’app à l’écran d’accueil (Partager → Sur l’écran d’accueil) : c’est ce qui protège le mieux tes données. Et sauvegarde régulièrement.
+              </p>
+            )}
+          </>
+        ) : (
+          <p className="text-sm text-muted">Information indisponible sur ce navigateur.</p>
+        )}
       </section>
 
       <section className="space-y-3 rounded-xl border border-border bg-card p-4">

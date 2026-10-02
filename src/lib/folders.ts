@@ -1,4 +1,5 @@
 import { SEP, type Deck } from "./db";
+import { emptyHealth, mergeHealth, type Health } from "./health";
 
 export interface FolderNode {
   /** Dernier segment du chemin. */
@@ -8,20 +9,14 @@ export interface FolderNode {
   deck?: Deck;
   children: FolderNode[];
   depth: number;
-  /** Totaux du dossier ET de ses sous-dossiers. */
-  total: number;
-  due: number;
-}
-
-export interface DeckCounts {
-  total: number;
-  due: number;
+  /** État du dossier ET de ses sous-dossiers. */
+  stats: Health;
 }
 
 const natural = (a: string, b: string) => a.localeCompare(b, "fr", { numeric: true });
 
 /** Construit l'arbre des dossiers ; les compteurs remontent vers les parents. */
-export function buildTree(decks: Deck[], counts: Map<number, DeckCounts>): FolderNode[] {
+export function buildTree(decks: Deck[], health: Map<number, Health>): FolderNode[] {
   const byPath = new Map<string, FolderNode>();
   const roots: FolderNode[] = [];
 
@@ -29,7 +24,7 @@ export function buildTree(decks: Deck[], counts: Map<number, DeckCounts>): Folde
     let n = byPath.get(path);
     if (n) return n;
     const parts = path.split(SEP);
-    n = { name: parts[parts.length - 1], path, children: [], depth: parts.length - 1, total: 0, due: 0 };
+    n = { name: parts[parts.length - 1], path, children: [], depth: parts.length - 1, stats: emptyHealth() };
     byPath.set(path, n);
     if (parts.length === 1) roots.push(n);
     else node(parts.slice(0, -1).join(SEP)).children.push(n);
@@ -39,13 +34,10 @@ export function buildTree(decks: Deck[], counts: Map<number, DeckCounts>): Folde
   for (const d of decks) {
     const n = node(d.name);
     n.deck = d;
-    const c = counts.get(d.id);
-    if (c) {
-      for (let p: string | null = d.name; p; p = p.includes(SEP) ? p.slice(0, p.lastIndexOf(SEP)) : null) {
-        const t = byPath.get(p)!;
-        t.total += c.total;
-        t.due += c.due;
-      }
+    const h = health.get(d.id);
+    if (!h) continue;
+    for (let p: string | null = d.name; p; p = p.includes(SEP) ? p.slice(0, p.lastIndexOf(SEP)) : null) {
+      mergeHealth(byPath.get(p)!.stats, h);
     }
   }
 
