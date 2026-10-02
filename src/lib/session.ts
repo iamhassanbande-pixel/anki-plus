@@ -63,7 +63,7 @@ export interface DailyState {
   newQuota: number;
   newShown: number;
   /** Notes dont une carte a déjà été vue dans la session. */
-  buried: Set<number>;
+  buried: Set<string>;
   /** Matières des dernières cartes (la plus récente en dernier). */
   recentSubjects: string[];
   /** Nouvelles cartes introduites aujourd'hui, par matière. */
@@ -110,7 +110,7 @@ function pickNew(fresh: Cand[], introduced: Map<string, number>): Cand {
   const subject = subjects.reduce((a, b) => ((introduced.get(b) ?? 0) < (introduced.get(a) ?? 0) ? b : a));
   return fresh
     .filter((c) => c.subject === subject)
-    .sort((a, b) => natural(a.deckName, b.deckName) || a.note.createdAt.getTime() - b.note.createdAt.getTime() || a.note.id - b.note.id || a.card.ord - b.card.ord)[0];
+    .sort((a, b) => natural(a.deckName, b.deckName) || a.note.createdAt.getTime() - b.note.createdAt.getTime() || (a.note.id < b.note.id ? -1 : a.note.id > b.note.id ? 1 : 0) || a.card.ord - b.card.ord)[0];
 }
 
 // ---------- charge prévisionnelle ----------
@@ -163,10 +163,10 @@ export interface FocusState {
   /** Part de cartes « points faibles » (0–1). */
   ratio: number;
   /** Cartes déjà montrées pendant ce tour. */
-  seen: Set<number>;
-  buried: Set<number>;
+  seen: Set<string>;
+  buried: Set<string>;
   /** Dernières cartes montrées, pour éviter une répétition immédiate. */
-  recentIds: number[];
+  recentIds: string[];
   retention?: number;
 }
 

@@ -12,7 +12,7 @@ type Filter = "all" | "leech" | "suspended";
 export default function Browse() {
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
-  const [moving, setMoving] = useState<number | null>(null);
+  const [moving, setMoving] = useState<string | null>(null);
   const data = useLiveQuery(async () => ({
     notes: (await db.notes.toArray()).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()),
     decks: await db.decks.orderBy("name").toArray(),
@@ -21,9 +21,9 @@ export default function Browse() {
   if (!data) return null;
 
   const deckName = new Map(data.decks.map((d) => [d.id, d.name]));
-  const cardsOf = new Map<number, CardRec[]>();
+  const cardsOf = new Map<string, CardRec[]>();
   for (const c of data.cards) cardsOf.set(c.noteId, [...(cardsOf.get(c.noteId) ?? []), c]);
-  const flags = (noteId: number) => {
+  const flags = (noteId: string) => {
     const cs = cardsOf.get(noteId) ?? [];
     return { leech: cs.some((c) => !c.suspended && isLeech(c)), suspended: cs.length > 0 && cs.every((c) => c.suspended), count: cs.length };
   };
@@ -90,7 +90,7 @@ export default function Browse() {
             {moving === n.id && (
               <select
                 value={n.deckId}
-                onChange={async (e) => { await moveNote(n.id, Number(e.target.value)); setMoving(null); }}
+                onChange={async (e) => { await moveNote(n.id, e.target.value); setMoving(null); }}
                 className="field mt-2"
               >
                 {data.decks.map((d) => <option key={d.id} value={d.id}>{d.name.replaceAll("::", " › ")}</option>)}

@@ -1,8 +1,18 @@
-import Dexie, { type EntityTable } from "dexie";
+import Dexie, { type EntityTable, type Transaction } from "dexie";
 import { createEmptyCard, type Card as FsrsCard, type Grade } from "ts-fsrs";
+import { newId } from "./id";
+import { migrateFromLegacyDb } from "./legacy";
 
-export interface Deck {
-  id: number;
+/** Champs ajoutés automatiquement à chaque enregistrement pour la synchronisation. */
+interface Syncable {
+  /** Dernière modification locale (ms). Départage deux versions : la plus récente gagne. */
+  updatedAt?: number;
+  /** 1 = modifié depuis le dernier envoi au serveur. */
+  _dirty?: 1;
+}
+
+export interface Deck extends Syncable {
+  id: string;
   /** Les sous-paquets s'écrivent « Maths::Analyse ». */
   name: string;
   createdAt: Date;
@@ -18,9 +28,9 @@ export const NOTE_TYPE_LABEL: Record<NoteType, string> = {
 };
 
 /** Le contenu : une note génère une ou plusieurs cartes à réviser. */
-export interface Note {
-  id: number;
-  deckId: number;
+export interface Note extends Syncable {
+  id: string;
+  deckId: string;
   type: NoteType;
   front: string;
   back: string;
@@ -30,11 +40,11 @@ export interface Note {
   createdAt: Date;
 }
 
-export interface CardRec {
-  id: number;
-  noteId: number;
+export interface CardRec extends Syncable {
+  id: string;
+  noteId: string;
   /** Copie de note.deckId, indexée pour les requêtes. */
-  deckId: number;
+  deckId: string;
   /** basic/typed : 0 ; recto-verso : 0 (recto→verso) ou 1 ; trous : numéro du trou. */
   ord: number;
   createdAt: Date;
@@ -47,15 +57,15 @@ export interface CardRec {
   suspended?: boolean;
 }
 
-export interface ImageRec {
-  id: number;
+export interface ImageRec extends Syncable {
+  id: string;
   /** Data URL JPEG compressée. */
   data: string;
 }
 
-export interface ReviewRec {
-  id: number;
-  cardId: number;
+export interface ReviewRec extends Syncable {
+  id: string;
+  cardId: string;
   rating: Grade;
   reviewedAt: Date;
   durationMs: number;
@@ -63,10 +73,22 @@ export interface ReviewRec {
   state?: number;
 }
 
-export interface SettingRec {
+export interface SettingRec extends Syncable {
   key: string;
   value: unknown;
 }
+
+/** Suppression locale à répercuter sur le serveur. */
+export interface Tombstone {
+  /** « kind:id » */
+  key: string;
+  kind: Kind;
+  id: string;
+  at: number;
+}
+
+export type Kind = "decks" | "notes" | "cards" | "reviews" | "images" | "settings";
+export const KINDS: Kind[] = ["decks", "notes", "cards", "reviews", "images", "settings"];
 
 export type NoteInput = Pick<Note, "deckId" | "type" | "front" | "back" | "tags" | "mathematica">;
 
@@ -77,72 +99,92 @@ export function clozeNumbers(text: string): number[] {
   return [...nums].sort((a, b) => a - b);
 }
 
-class AppDB extends Dexie {
+// ---------- suivi des modifications (synchronisation) ----------
+
+/** Réglages locaux à l'appareil : jamais envoyés au serveur. */
+export const isSyncedSetting = (key: string) => key === "app" || key.startsWith("daily:");
+
+type SyncTrans = Transaction & { isSync?: boolean; _notified?: boolean; _tombs?: Tombstone[] };
+
+const listeners = new Set<() => void>();
+/** Appelle `fn` après chaque transaction qui a modifié des données (hors synchronisation). */
+export function onLocalChange(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+export class AppDB extends Dexie {
   decks!: EntityTable<Deck, "id">;
   notes!: EntityTable<Note, "id">;
   cards!: EntityTable<CardRec, "id">;
   reviews!: EntityTable<ReviewRec, "id">;
   images!: EntityTable<ImageRec, "id">;
   settings!: EntityTable<SettingRec, "key">;
+  tombstones!: EntityTable<Tombstone, "key">;
 
-  constructor() {
-    super("anki-plus");
+  constructor(name = "anki-plus-v4", opts: { migrateLegacy?: boolean } = { migrateLegacy: true }) {
+    super(name);
+    // Identifiants UUID (texte) : la base « anki-plus » d'avant utilisait des numéros, d'où le nouveau nom.
     this.version(1).stores({
-      decks: "++id, name",
-      cards: "++id, deckId, due, *tags",
-      reviews: "++id, cardId, reviewedAt",
+      decks: "id, name, _dirty",
+      notes: "id, deckId, *tags, _dirty",
+      cards: "id, noteId, deckId, due, _dirty",
+      reviews: "id, cardId, reviewedAt, _dirty",
+      images: "id, _dirty",
+      settings: "key, _dirty",
+      tombstones: "key",
     });
-    // v2 : séparation note / carte, images.
-    this.version(2)
-      .stores({
-        decks: "++id, name",
-        notes: "++id, deckId, *tags",
-        cards: "++id, noteId, deckId, due",
-        reviews: "++id, cardId, reviewedAt",
-        images: "++id",
-      })
-      .upgrade(async (tx) => {
-        const cards = tx.table("cards");
-        const notes = tx.table("notes");
-        for (const c of await cards.toArray()) {
-          const cloze = clozeNumbers(c.front ?? "");
-          const noteId = await notes.add({
-            deckId: c.deckId,
-            type: cloze.length ? "cloze" : "basic",
-            front: c.front ?? "",
-            back: c.back ?? "",
-            tags: c.tags ?? [],
-            mathematica: !!c.mathematica,
-            createdAt: c.createdAt,
-          });
-          await cards.put({ id: c.id, deckId: c.deckId, createdAt: c.createdAt, due: c.due, fsrs: c.fsrs, noteId, ord: cloze[0] ?? 0 });
-        }
+    this.installSyncHooks();
+    if (opts.migrateLegacy) this.on("ready", () => migrateFromLegacyDb(this));
+  }
+
+  private installSyncHooks() {
+    const tables: [Kind, EntityTable<{ updatedAt?: number; _dirty?: 1 } & Record<string, unknown>, never>][] = [
+      ["decks", this.decks as never],
+      ["notes", this.notes as never],
+      ["cards", this.cards as never],
+      ["reviews", this.reviews as never],
+      ["images", this.images as never],
+      ["settings", this.settings as never],
+    ];
+    const notify = (trans: SyncTrans) => {
+      if (trans._notified) return;
+      trans._notified = true;
+      trans.on("complete", () => listeners.forEach((l) => l()));
+    };
+    const skip = (kind: Kind, row: object) => kind === "settings" && !isSyncedSetting(String((row as { key?: unknown }).key));
+
+    for (const [kind, table] of tables) {
+      table.hook("creating", (_pk, obj, trans) => {
+        if ((trans as SyncTrans).isSync || skip(kind, obj)) return;
+        obj.updatedAt = Date.now();
+        obj._dirty = 1;
+        notify(trans as SyncTrans);
       });
-    // v3 : réglages ; tous les dossiers parents existent réellement.
-    this.version(3)
-      .stores({
-        decks: "++id, name",
-        notes: "++id, deckId, *tags",
-        cards: "++id, noteId, deckId, due",
-        reviews: "++id, cardId, reviewedAt",
-        images: "++id",
-        settings: "key",
-      })
-      .upgrade(async (tx) => {
-        const decks = tx.table("decks");
-        const all = await decks.toArray();
-        const names = new Set<string>(all.map((d) => d.name));
-        for (const d of all) {
-          const parts = d.name.split("::");
-          for (let i = 1; i < parts.length; i++) {
-            const parent = parts.slice(0, i).join("::");
-            if (!names.has(parent)) {
-              names.add(parent);
-              await decks.add({ name: parent, createdAt: new Date() });
-            }
-          }
-        }
+      table.hook("updating", (_mods, _pk, obj, trans) => {
+        if ((trans as SyncTrans).isSync || skip(kind, obj)) return;
+        notify(trans as SyncTrans);
+        return { updatedAt: Date.now(), _dirty: 1 };
       });
+      table.hook("deleting", (pk, obj, trans) => {
+        const t = trans as SyncTrans;
+        if (t.isSync || skip(kind, obj)) return;
+        if (!t._tombs) {
+          t._tombs = [];
+          t.on("complete", () => void this.tombstones.bulkPut(t._tombs!));
+        }
+        t._tombs.push({ key: `${kind}:${pk}`, kind, id: String(pk), at: Date.now() });
+        notify(t);
+      });
+    }
+  }
+
+  /** Exécute `fn` dans une transaction dont les écritures ne sont PAS marquées « à envoyer » (données venant du serveur). */
+  syncTransaction<T>(fn: () => Promise<T>): Promise<T> {
+    return this.transaction("rw", [this.decks, this.notes, this.cards, this.reviews, this.images, this.settings, this.tombstones], async (tx) => {
+      (tx as SyncTrans).isSync = true;
+      return fn();
+    });
   }
 }
 
@@ -162,7 +204,7 @@ export function neededOrds(n: Pick<Note, "type" | "front">): number[] {
 }
 
 /** Crée les cartes manquantes, supprime celles en trop, aligne le paquet. */
-async function syncCards(noteId: number) {
+async function syncCards(noteId: string) {
   const note = await db.notes.get(noteId);
   if (!note) return;
   const ords = neededOrds(note);
@@ -175,42 +217,47 @@ async function syncCards(noteId: number) {
   for (const ord of ords) {
     if (existing.some((c) => c.ord === ord)) continue;
     const fsrs = createEmptyCard(now);
-    await db.cards.add({ noteId, deckId: note.deckId, ord, createdAt: now, due: fsrs.due, fsrs } as CardRec);
+    await db.cards.add({ id: newId(), noteId, deckId: note.deckId, ord, createdAt: now, due: fsrs.due, fsrs });
   }
 }
 
-export function createNote(input: NoteInput): Promise<number> {
+/** Horodatage strictement croissant : les notes créées à la suite (import) gardent leur ordre. */
+let lastCreated = 0;
+const nextCreatedAt = () => new Date((lastCreated = Math.max(Date.now(), lastCreated + 1)));
+
+export function createNote(input: NoteInput): Promise<string> {
   return db.transaction("rw", db.notes, db.cards, async () => {
-    const id = await db.notes.add({ ...input, type: normalizeType(input), createdAt: new Date() } as Note);
+    const id = newId();
+    await db.notes.add({ ...input, id, type: normalizeType(input), createdAt: nextCreatedAt() });
     await syncCards(id);
     return id;
   });
 }
 
-export function updateNote(id: number, input: NoteInput) {
+export function updateNote(id: string, input: NoteInput) {
   return db.transaction("rw", db.notes, db.cards, async () => {
     await db.notes.update(id, { ...input, type: normalizeType(input) });
     await syncCards(id);
   });
 }
 
-export const moveNote = (id: number, deckId: number) =>
+export const moveNote = (id: string, deckId: string) =>
   db.transaction("rw", db.notes, db.cards, async () => {
     await db.notes.update(id, { deckId });
     await syncCards(id);
   });
 
 /** Suspend ou réactive toutes les cartes d'une note. */
-export const setNoteSuspended = (noteId: number, suspended: boolean) =>
+export const setNoteSuspended = (noteId: string, suspended: boolean) =>
   db.cards.where("noteId").equals(noteId).modify({ suspended });
 
-export async function duplicateNote(id: number): Promise<number | undefined> {
+export async function duplicateNote(id: string): Promise<string | undefined> {
   const n = await db.notes.get(id);
   if (!n) return;
   return createNote({ deckId: n.deckId, type: n.type, front: n.front, back: n.back, tags: n.tags, mathematica: n.mathematica });
 }
 
-export async function deleteNote(id: number) {
+export async function deleteNote(id: string) {
   await db.transaction("rw", db.notes, db.cards, async () => {
     await db.cards.where("noteId").equals(id).delete();
     await db.notes.delete(id);
@@ -218,7 +265,7 @@ export async function deleteNote(id: number) {
   await gcImages();
 }
 
-export async function deleteDeck(id: number) {
+export async function deleteDeck(id: string) {
   await db.transaction("rw", db.decks, db.notes, db.cards, async () => {
     const noteIds = await db.notes.where("deckId").equals(id).primaryKeys();
     await db.cards.where("noteId").anyOf(noteIds).delete();
@@ -233,13 +280,17 @@ export async function deleteDeck(id: number) {
 export const SEP = "::";
 
 /** Crée le dossier et tous ses parents manquants ; renvoie l'id du dossier. */
-export async function ensureDeckPath(path: string): Promise<number> {
+export async function ensureDeckPath(path: string): Promise<string> {
   const parts = path.split(SEP).map((s) => s.trim()).filter(Boolean);
-  let id = 0;
+  let id = "";
   for (let i = 1; i <= parts.length; i++) {
     const name = parts.slice(0, i).join(SEP);
     const existing = await db.decks.where("name").equals(name).first();
-    id = existing ? existing.id : ((await db.decks.add({ name, createdAt: new Date() } as never)) as number);
+    if (existing) id = existing.id;
+    else {
+      id = newId();
+      await db.decks.add({ id, name, createdAt: new Date() });
+    }
   }
   return id;
 }
@@ -268,20 +319,20 @@ export async function deleteFolder(path: string) {
   for (const d of decks) await deleteDeck(d.id);
 }
 
-export async function findDuplicate(front: string, excludeId?: number) {
+export async function findDuplicate(front: string, excludeId?: string) {
   const f = front.trim();
   return db.notes.filter((n) => n.id !== excludeId && n.front.trim() === f).first();
 }
 
 // ---------- images ----------
 
-export const IMG_TOKEN = /\[\[img:(\d+)\]\]/g;
+export const IMG_TOKEN = /\[\[img:([\w-]+)\]\]/g;
 
 /** Supprime les images qu'aucune note ne référence plus. */
 export async function gcImages() {
-  const used = new Set<number>();
+  const used = new Set<string>();
   await db.notes.each((n) => {
-    for (const m of (n.front + "\n" + n.back).matchAll(IMG_TOKEN)) used.add(Number(m[1]));
+    for (const m of (n.front + "\n" + n.back).matchAll(IMG_TOKEN)) used.add(m[1]);
   });
   const orphans = (await db.images.toCollection().primaryKeys()).filter((id) => !used.has(id));
   if (orphans.length) await db.images.bulkDelete(orphans);
@@ -290,7 +341,7 @@ export async function gcImages() {
 // ---------- divers ----------
 
 /** Le paquet et tous ses sous-paquets. */
-export function deckFamily(decks: Deck[], deckId: number): number[] {
+export function deckFamily(decks: Deck[], deckId: string): string[] {
   const root = decks.find((d) => d.id === deckId);
   if (!root) return [];
   return decks.filter((d) => d.id === root.id || d.name.startsWith(root.name + "::")).map((d) => d.id);

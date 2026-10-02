@@ -9,7 +9,7 @@ export default function Data() {
   const decks = useLiveQuery(() => db.decks.orderBy("name").toArray(), []);
   const [msg, setMsg] = useState("");
   const [rows, setRows] = useState<AnkiRow[] | null>(null);
-  const [deckId, setDeckId] = useState<number | null>(null);
+  const [deckId, setDeckId] = useState<string | null>(null);
   const [mathematica, setMathematica] = useState(false);
 
   const backup = useLiveQuery(loadBackupInfo, []);
@@ -115,7 +115,7 @@ export default function Data() {
               <p className="text-sm text-red-600">Crée d’abord un paquet depuis l’accueil.</p>
             ) : (
               <>
-                <select value={deckId ?? decks[0].id} onChange={(e) => setDeckId(Number(e.target.value))} className="field">
+                <select value={deckId ?? decks[0].id} onChange={(e) => setDeckId(e.target.value)} className="field">
                   {decks.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
                 </select>
                 <label className="flex items-center gap-2 text-sm">

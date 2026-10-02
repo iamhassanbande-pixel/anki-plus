@@ -1,5 +1,6 @@
 import { fsrs, generatorParameters, Rating, State, type FSRS, type Grade } from "ts-fsrs";
 import { db, type CardRec } from "./db";
+import { newId } from "./id";
 import { DEFAULT_SETTINGS } from "./settings";
 
 export const GRADES: { grade: Grade; label: string; style: string }[] = [
@@ -94,7 +95,7 @@ export async function reviewCard(
   grade: Grade,
   durationMs: number,
   retention = DEFAULT_SETTINGS.retention,
-): Promise<{ card: CardRec; reviewId: number }> {
+): Promise<{ card: CardRec; reviewId: string }> {
   const now = new Date();
   const { card: next } = scheduler(retention).next(card.fsrs, now, grade);
   // Une carte à long terme est due dès le début du jour choisi : la révision du matin la trouve.
@@ -104,13 +105,15 @@ export async function reviewCard(
   const updated: CardRec = { ...card, fsrs: next, due: next.due, lastRating: grade };
   const reviewId = await db.transaction("rw", db.cards, db.reviews, async () => {
     await db.cards.put(updated);
-    return db.reviews.add({ cardId: card.id, rating: grade, reviewedAt: now, durationMs, state: card.fsrs.state } as never);
+    const id = newId();
+    await db.reviews.add({ id, cardId: card.id, rating: grade, reviewedAt: now, durationMs, state: card.fsrs.state });
+    return id;
   });
   return { card: updated, reviewId };
 }
 
 /** Annule une réponse : restaure la carte d'avant et efface l'entrée d'historique. */
-export async function undoReview(previous: CardRec, reviewId: number) {
+export async function undoReview(previous: CardRec, reviewId: string) {
   await db.transaction("rw", db.cards, db.reviews, async () => {
     await db.cards.put(previous);
     await db.reviews.delete(reviewId);

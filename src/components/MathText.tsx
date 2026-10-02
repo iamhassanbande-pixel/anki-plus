@@ -17,7 +17,7 @@ function Formula({ src, display, mathematica }: { src: string; display: boolean;
   return <span dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
-function LocalImage({ id }: { id: number }) {
+function LocalImage({ id }: { id: string }) {
   const img = useLiveQuery(() => db.images.get(id), [id]);
   if (!img) return <span className="text-muted">[image]</span>;
   // eslint-disable-next-line @next/next/no-img-element
@@ -25,7 +25,7 @@ function LocalImage({ id }: { id: number }) {
 }
 
 function renderText(text: string): ReactNode {
-  return text.split(/\[\[img:(\d+)\]\]/).map((s, i) => (i % 2 ? <LocalImage key={i} id={Number(s)} /> : <Fragment key={i}>{s}</Fragment>));
+  return text.split(/\[\[img:([\w-]+)\]\]/).map((s, i) => (i % 2 ? <LocalImage key={i} id={s} /> : <Fragment key={i}>{s}</Fragment>));
 }
 
 function renderMath(text: string, mathematica: boolean): ReactNode {

@@ -8,7 +8,7 @@ import { NoteForm } from "@/components/NoteForm";
 
 function EditInner() {
   const router = useRouter();
-  const id = Number(useSearchParams().get("id"));
+  const id = useSearchParams().get("id") ?? "";
   const note = useLiveQuery(async () => ({ note: await db.notes.get(id) }), [id]);
 
   if (!note) return null;

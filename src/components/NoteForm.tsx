@@ -41,7 +41,7 @@ function store(key: string, value: string) {
 /** Formulaire de création (sans `note`) ou de modification (avec `note`) d'une note. */
 export function NoteForm({ note, onSaved }: { note?: Note; onSaved?: () => void }) {
   const decks = useLiveQuery(() => db.decks.orderBy("name").toArray(), []);
-  const [deckId, setDeckId] = useState<number | null>(() => note?.deckId ?? (Number(readStored("lastDeck")) || null));
+  const [deckId, setDeckId] = useState<string | null>(() => note?.deckId ?? (readStored("lastDeck") || null));
   const [front, setFront] = useState(note?.front ?? "");
   const [back, setBack] = useState(note?.back ?? "");
   const [tags, setTags] = useState(note?.tags.join(" ") ?? "");
@@ -115,7 +115,7 @@ export function NoteForm({ note, onSaved }: { note?: Note; onSaved?: () => void 
 
   return (
     <form onSubmit={save} className="space-y-4">
-      <select value={current ?? ""} onChange={(e) => setDeckId(Number(e.target.value))} className="field">
+      <select value={current ?? ""} onChange={(e) => setDeckId(e.target.value)} className="field">
         {decks.map((d) => <option key={d.id} value={d.id}>{d.name.replaceAll("::", " › ")}</option>)}
       </select>
 

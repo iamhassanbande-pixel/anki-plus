@@ -20,7 +20,7 @@ function readStored(key: string): string | null {
 }
 
 function ImportInner() {
-  const deckParam = Number(useSearchParams().get("deck")) || null;
+  const deckParam = useSearchParams().get("deck");
   const decks = useLiveQuery(() => db.decks.orderBy("name").toArray(), []);
   const [pathInput, setPathInput] = useState<string | null>(null);
   const [type, setType] = useState<NoteType>(() => (readStored("lastImportType") as NoteType) || "basic");

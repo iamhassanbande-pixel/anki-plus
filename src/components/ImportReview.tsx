@@ -75,7 +75,7 @@ export function ImportReview({
 
   async function run() {
     setProgress(0);
-    const ids = new Map<string, number>();
+    const ids = new Map<string, string>();
     let n = 0;
     for (const r of toImport) {
       if (!ids.has(r.it.path)) ids.set(r.it.path, await ensureDeckPath(r.it.path));

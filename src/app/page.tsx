@@ -9,6 +9,7 @@ import { healthByDeck, type Health } from "@/lib/health";
 import { medianCardMs, planStats } from "@/lib/session";
 import { loadDaily, loadSettings } from "@/lib/settings";
 import { BackupBanner } from "@/components/BackupBanner";
+import { SyncBadge } from "@/components/SyncBadge";
 import { State, startOfDay } from "@/lib/scheduler";
 
 function readExpanded(): Set<string> {
@@ -142,7 +143,10 @@ export default function Home() {
     <div className="space-y-6">
       <header className="flex items-center justify-between pt-2">
         <h1 className="text-2xl font-bold">Anki+</h1>
-        <Link href="/settings" aria-label="Réglages" className="p-2 text-xl">⚙️</Link>
+        <div className="flex items-center">
+          <SyncBadge />
+          <Link href="/settings" aria-label="Réglages" className="p-2 text-xl">⚙️</Link>
+        </div>
       </header>
 
       <BackupBanner />

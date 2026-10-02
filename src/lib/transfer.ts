@@ -1,20 +1,21 @@
-import { db, parseTags, createNote, ensureDeckPath } from "./db";
+import { db, parseTags, createNote, ensureDeckPath, isSyncedSetting, KINDS, type Kind, type Tombstone } from "./db";
+import { convertLegacy, type LegacyData } from "./legacy";
+import { reviveRow, serializeRow } from "./sync";
 
 // ---------- sauvegarde JSON ----------
 
-// La v2 (sans réglages) reste importable.
-const BACKUP_VERSION = 3;
+/** v4 : identifiants UUID. Les v2 et v3 (identifiants numériques) restent importables. */
+const BACKUP_VERSION = 4;
 
 export async function exportBackup(): Promise<string> {
-  const [decks, notes, cards, reviews, images, settings] = await Promise.all([
-    db.decks.toArray(),
-    db.notes.toArray(),
-    db.cards.toArray(),
-    db.reviews.toArray(),
-    db.images.toArray(),
-    db.settings.toArray(),
-  ]);
-  return JSON.stringify({ app: "anki-plus", version: BACKUP_VERSION, exportedAt: new Date().toISOString(), decks, notes, cards, reviews, images, settings });
+  const [decks, notes, cards, reviews, images, settings] = await Promise.all(KINDS.map((k) => db.table(k).toArray()));
+  const clean = (rows: object[]) => rows.map((r) => serializeRow(r));
+  return JSON.stringify({
+    app: "anki-plus",
+    version: BACKUP_VERSION,
+    exportedAt: new Date().toISOString(),
+    decks: clean(decks), notes: clean(notes), cards: clean(cards), reviews: clean(reviews), images: clean(images), settings: clean(settings),
+  });
 }
 
 // ---------- rappel de sauvegarde ----------
@@ -75,31 +76,44 @@ export async function downloadBackup(): Promise<boolean> {
   return true;
 }
 
-const toDate = (v: unknown) => new Date(v as string);
-
-/** Remplace TOUTES les données par celles de la sauvegarde. */
+/** Remplace TOUTES les données par celles de la sauvegarde ; si la synchro est active, la suppression du reste se propage. */
 export async function importBackup(json: string): Promise<{ notes: number; cards: number }> {
   const b = JSON.parse(json);
-  if (b?.app !== "anki-plus" || ![2, BACKUP_VERSION].includes(b.version)) throw new Error("Ce fichier n’est pas une sauvegarde Anki+ valide.");
-  const decks = b.decks.map((d: Record<string, unknown>) => ({ ...d, createdAt: toDate(d.createdAt) }));
-  const notes = b.notes.map((n: Record<string, unknown>) => ({ ...n, createdAt: toDate(n.createdAt) }));
-  const cards = b.cards.map((c: { fsrs: Record<string, unknown> } & Record<string, unknown>) => ({
-    ...c,
-    createdAt: toDate(c.createdAt),
-    due: toDate(c.due),
-    fsrs: { ...c.fsrs, due: toDate(c.fsrs.due), last_review: c.fsrs.last_review ? toDate(c.fsrs.last_review) : undefined },
-  }));
-  const reviews = b.reviews.map((r: Record<string, unknown>) => ({ ...r, reviewedAt: toDate(r.reviewedAt) }));
-  await db.transaction("rw", [db.decks, db.notes, db.cards, db.reviews, db.images, db.settings], async () => {
-    await Promise.all([db.decks.clear(), db.notes.clear(), db.cards.clear(), db.reviews.clear(), db.images.clear(), db.settings.clear()]);
-    if (b.settings) await db.settings.bulkAdd(b.settings);
-    await db.decks.bulkAdd(decks);
-    await db.notes.bulkAdd(notes);
-    await db.cards.bulkAdd(cards);
-    await db.reviews.bulkAdd(reviews);
-    await db.images.bulkAdd(b.images);
+  if (b?.app !== "anki-plus" || ![2, 3, BACKUP_VERSION].includes(b.version)) throw new Error("Ce fichier n’est pas une sauvegarde Anki+ valide.");
+
+  const revive = (kind: Kind) => ((b[kind] ?? []) as unknown[]).map((r) => reviveRow(kind, r));
+  let data = { decks: revive("decks"), notes: revive("notes"), cards: revive("cards"), reviews: revive("reviews"), images: revive("images"), settings: revive("settings") } as LegacyData;
+  if (b.version < 4) data = convertLegacy(data); // anciens identifiants numériques → UUID
+
+  const tables = [db.decks, db.notes, db.cards, db.reviews, db.images, db.settings, db.tombstones];
+  await db.transaction("rw", tables, async (tx) => {
+    // Ce qui existe aujourd'hui et disparaît : supprimé aussi sur le serveur. On écrit nous-mêmes ces suppressions :
+    // le suivi automatique est suspendu pendant clear() (il les écrirait après coup, y compris pour les lignes restaurées).
+    const now = Date.now();
+    const gone: Tombstone[] = [];
+    for (const kind of KINDS) {
+      for (const k of await db.table(kind).toCollection().primaryKeys()) {
+        if (kind !== "settings" || isSyncedSetting(String(k))) gone.push({ key: `${kind}:${k}`, kind, id: String(k), at: now });
+      }
+    }
+    const flag = tx as unknown as { isSync?: boolean };
+    flag.isSync = true;
+    await Promise.all(KINDS.map((k) => db.table(k).clear()));
+    flag.isSync = false;
+    await db.tombstones.bulkPut(gone);
+
+    await db.decks.bulkAdd(data.decks as never[]);
+    await db.notes.bulkAdd(data.notes as never[]);
+    await db.cards.bulkAdd(data.cards as never[]);
+    await db.reviews.bulkAdd(data.reviews as never[]);
+    await db.images.bulkAdd(data.images as never[]);
+    await db.settings.bulkAdd(data.settings as never[]);
+
+    // Les lignes réapparues par la restauration ne doivent pas être supprimées sur le serveur.
+    const back = gone.filter((t) => data[t.kind].some((r) => String(t.kind === "settings" ? r.key : r.id) === t.id)).map((t) => t.key);
+    await db.tombstones.bulkDelete(back);
   });
-  return { notes: notes.length, cards: cards.length };
+  return { notes: data.notes.length, cards: data.cards.length };
 }
 
 // ---------- import texte Anki ----------
@@ -190,7 +204,7 @@ export function parseAnkiText(text: string): AnkiRow[] {
 }
 
 /** Crée les notes. Le paquet de la ligne (colonne deck) l'emporte sur `defaultDeckId`. */
-export async function importRows(rows: AnkiRow[], defaultDeckId: number, mathematica: boolean): Promise<number> {
+export async function importRows(rows: AnkiRow[], defaultDeckId: string, mathematica: boolean): Promise<number> {
   for (const r of rows) {
     const deckId = r.deck ? await ensureDeckPath(r.deck.replace(/\s*\/\s*/g, "::")) : defaultDeckId;
     await createNote({ deckId, type: "basic", front: r.front, back: r.back, tags: r.tags, mathematica });

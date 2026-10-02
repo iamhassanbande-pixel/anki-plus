@@ -16,7 +16,7 @@ export interface FolderNode {
 const natural = (a: string, b: string) => a.localeCompare(b, "fr", { numeric: true });
 
 /** Construit l'arbre des dossiers ; les compteurs remontent vers les parents. */
-export function buildTree(decks: Deck[], health: Map<number, Health>): FolderNode[] {
+export function buildTree(decks: Deck[], health: Map<string, Health>): FolderNode[] {
   const byPath = new Map<string, FolderNode>();
   const roots: FolderNode[] = [];
 

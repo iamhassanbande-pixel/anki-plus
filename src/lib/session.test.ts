@@ -7,9 +7,11 @@ import { medianCardMs, pickDaily, pickFocus, planStats, subjectOf, weakness, typ
 const NOW = new Date("2026-10-05T07:00:00");
 const DAY = 86_400_000;
 let nextId = 1;
+const sid = (n: number) => `id-${n}`;
 
-function review(opts: { deck?: string; stabilityDays?: number; agoDays?: number; difficulty?: number; lapses?: number; lastRating?: number; noteId?: number; ord?: number }): Cand {
-  const id = nextId++;
+function review(opts: { deck?: string; stabilityDays?: number; agoDays?: number; difficulty?: number; lapses?: number; lastRating?: number; noteId?: string; ord?: number }): Cand {
+  const n = nextId++;
+  const id = sid(n);
   const noteId = opts.noteId ?? id;
   const agoDays = opts.agoDays ?? 10;
   const fsrs = {
@@ -23,8 +25,8 @@ function review(opts: { deck?: string; stabilityDays?: number; agoDays?: number;
     due: new Date(NOW.getTime() - 1000),
   };
   const deckName = opts.deck ?? "École::Maths::Ch1";
-  const note = { id: noteId, deckId: 1, type: "basic", front: "q", back: "a", tags: [], mathematica: false, createdAt: new Date(2026, 0, id) } as Note;
-  const card = { id, noteId, deckId: 1, ord: opts.ord ?? 0, createdAt: note.createdAt, due: fsrs.due, fsrs, lastRating: opts.lastRating } as CardRec;
+  const note = { id: noteId, deckId: "d1", type: "basic", front: "q", back: "a", tags: [], mathematica: false, createdAt: new Date(2026, 0, n) } as unknown as Note;
+  const card = { id, noteId, deckId: "d1", ord: opts.ord ?? 0, createdAt: note.createdAt, due: fsrs.due, fsrs, lastRating: opts.lastRating } as unknown as CardRec;
   return { card, note, deckName, subject: subjectOf(deckName, 0) };
 }
 
@@ -65,9 +67,9 @@ describe("pickDaily", () => {
   });
 
   it("écarte les cartes sœurs d'une note déjà vue", () => {
-    const a = review({ noteId: 99, ord: 1, agoDays: 100 });
+    const a = review({ noteId: "n99", ord: 1, agoDays: 100 });
     const other = review({ agoDays: 5 });
-    expect(pickDaily([a, other], daily({ buried: new Set([99]) }))).toBe(other);
+    expect(pickDaily([a, other], daily({ buried: new Set(["n99"]) }))).toBe(other);
   });
 
   it("sert les cartes en apprentissage dues avant tout", () => {
@@ -166,8 +168,8 @@ describe("pickFocus", () => {
   });
 
   it("ne répète pas une carte dans un tour, évite les sœurs, puis recommence", () => {
-    const a = review({ noteId: 1, ord: 0 });
-    const b = review({ noteId: 1, ord: 1 });
+    const a = review({ noteId: "n1", ord: 0 });
+    const b = review({ noteId: "n1", ord: 1 });
     const c = review({});
     const st = state();
     const first = pickFocus([a, b, c], st, rngFrom(1))!;
@@ -175,7 +177,7 @@ describe("pickFocus", () => {
     st.buried.add(first.note.id);
     const second = pickFocus([a, b, c], st, rngFrom(2))!;
     expect(second.card.id).not.toBe(first.card.id);
-    if (first.note.id === 1) expect(second).toBe(c);
+    if (first.note.id === "n1") expect(second).toBe(c);
   });
 
   it("fonctionne sur un dossier de cartes jamais vues", () => {

@@ -49,8 +49,8 @@ export function mergeHealth(into: Health, from: Health) {
   for (const k of Object.keys(into) as (keyof Health)[]) into[k] += from[k];
 }
 
-export function healthByDeck(cards: CardRec[], now: Date, retention?: number): Map<number, Health> {
-  const out = new Map<number, Health>();
+export function healthByDeck(cards: CardRec[], now: Date, retention?: number): Map<string, Health> {
+  const out = new Map<string, Health>();
   for (const c of cards) {
     let h = out.get(c.deckId);
     if (!h) out.set(c.deckId, (h = emptyHealth()));

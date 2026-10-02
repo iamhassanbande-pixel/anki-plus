@@ -5,15 +5,15 @@ import { buildTree, visibleRows } from "./folders";
 import { emptyHealth, healthByDeck, type Health } from "./health";
 import { backupReminder } from "./transfer";
 
-const deck = (id: number, name: string): Deck => ({ id, name, createdAt: new Date() });
+const deck = (id: string, name: string): Deck => ({ id, name, createdAt: new Date() });
 const h = (p: Partial<Health>): Health => ({ ...emptyHealth(), ...p });
 
 describe("buildTree", () => {
-  const decks = [deck(1, "École"), deck(2, "École::Maths"), deck(3, "École::Maths::Chapitre 10"), deck(4, "École::Maths::Chapitre 2"), deck(5, "Perso::Python")];
+  const decks = [deck("1", "École"), deck("2", "École::Maths"), deck("3", "École::Maths::Chapitre 10"), deck("4", "École::Maths::Chapitre 2"), deck("5", "Perso::Python")];
   const health = new Map([
-    [3, h({ total: 10, due: 4, fragile: 2 })],
-    [4, h({ total: 5, due: 1, suspended: 1 })],
-    [5, h({ total: 7, due: 2 })],
+    ["3", h({ total: 10, due: 4, fragile: 2 })],
+    ["4", h({ total: 5, due: 1, suspended: 1 })],
+    ["5", h({ total: 7, due: 2 })],
   ]);
   const tree = buildTree(decks, health);
 
@@ -40,7 +40,7 @@ describe("healthByDeck", () => {
   const NOW = new Date("2026-10-05T07:00:00");
   const card = (over: Partial<Omit<CardRec, "fsrs">> & { fsrs?: Record<string, unknown> }): CardRec => {
     const fsrs = { ...createEmptyCard(NOW), ...over.fsrs } as CardRec["fsrs"];
-    return { id: 1, noteId: 1, deckId: 1, ord: 0, createdAt: NOW, due: fsrs.due, ...over, fsrs } as CardRec;
+    return { id: "c1", noteId: "n1", deckId: "d1", ord: 0, createdAt: NOW, due: fsrs.due, ...over, fsrs } as CardRec;
   };
   const review = (stab: number, ago: number, extra: Record<string, unknown> = {}) => ({
     state: State.Review,
@@ -61,7 +61,7 @@ describe("healthByDeck", () => {
       card({ fsrs: { ...review(2, 10, { difficulty: 9, lapses: 3 }), state: State.Relearning } as never, lastRating: 1 }), // fragile en réapprentissage
       card({ suspended: true, fsrs: review(40, 1) }),
     ];
-    const out = healthByDeck(cards, NOW).get(1)!;
+    const out = healthByDeck(cards, NOW).get("d1")!;
     expect(out).toMatchObject({ total: 4, fresh: 1, mature: 1, young: 1, learning: 1, suspended: 1, seen: 3, due: 2 });
     expect(out.fragile).toBeGreaterThanOrEqual(1);
   });

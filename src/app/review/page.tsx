@@ -25,7 +25,7 @@ interface Engine {
 
 interface Last {
   prev: Cand;
-  reviewId?: number;
+  reviewId?: string;
   wasNew: boolean;
   correct: boolean;
 }
@@ -120,8 +120,8 @@ function ReviewInner() {
       const [settings, dailyT, decks, noteList] = await Promise.all([loadSettings(), loadDaily(), db.decks.toArray(), db.notes.toArray()]);
       const notes = new Map(noteList.map((n) => [n.id, n]));
       const deckName = new Map(decks.map((d) => [d.id, d.name]));
-      const ids = deck === "all" ? decks.map((d) => d.id) : deckFamily(decks, Number(deck));
-      const scopeDepth = deck === "all" ? 0 : (deckName.get(Number(deck)) ?? "").split(SEP).length;
+      const ids = deck === "all" ? decks.map((d) => d.id) : deckFamily(decks, deck);
+      const scopeDepth = deck === "all" ? 0 : (deckName.get(deck) ?? "").split(SEP).length;
 
       let cards = (await db.cards.where("deckId").anyOf(ids).toArray()).filter((c) => notes.has(c.noteId) && !c.suspended);
       if (tag) cards = cards.filter((c) => notes.get(c.noteId)!.tags.includes(tag));
@@ -222,7 +222,7 @@ function ReviewInner() {
       setBusy(true);
       const wasNew = item.card.fsrs.state === State.New;
       let updated: CardRec = item.card;
-      let reviewId: number | undefined;
+      let reviewId: string | undefined;
       if (e.mode === "daily" || e.settings.focusUpdatesSchedule) {
         ({ card: updated, reviewId } = await reviewCard(item.card, g, Date.now() - shownAt.current, e.settings.retention));
       }
