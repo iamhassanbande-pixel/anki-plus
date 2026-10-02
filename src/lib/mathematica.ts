@@ -15,7 +15,7 @@ type N =
 
 type Tok = { k: "num" | "id" | "str" | "op"; v: string };
 
-const OPS = ["->", "==", "!=", "<=", ">=", "&&", "||", "^", "*", "/", "+", "-", "<", ">", "=", "!", "(", ")", "[", "]", "{", "}", ","];
+const OPS = ["'", "->", "==", "!=", "<=", ">=", "&&", "||", "^", "*", "/", "+", "-", "<", ">", "=", "!", "(", ")", "[", "]", "{", "}", ","];
 
 function tokenize(src: string): Tok[] {
   const out: Tok[] = [];
@@ -140,8 +140,13 @@ class Parser {
     if (t.k === "num") return { t: "num", v: t.v };
     if (t.k === "str") return { t: "str", v: t.v };
     if (t.k === "id") {
-      if (this.isOp("[")) { this.p++; return mkCall(t.v, this.parseArgs("]")); }
-      return { t: "sym", v: t.v };
+      let name = t.v;
+      let primes = 0;
+      while (this.isOp("'")) { this.p++; name += "'"; primes++; }
+      if (this.isOp("[")) { this.p++; return mkCall(name, this.parseArgs("]")); }
+      // f'(x) : une fonction dérivée appliquée, pas un produit
+      if (primes && this.isOp("(")) { this.p++; return mkCall(name, this.parseArgs(")")); }
+      return { t: "sym", v: name };
     }
     if (t.v === "(") { const n = this.parseRel(); this.expect(")"); return n; }
     if (t.v === "{") return { t: "list", a: this.parseArgs("}") };
@@ -182,13 +187,19 @@ const KEYBOARD_SYMBOLS: [RegExp, string][] = [
 ];
 
 function symTex(v: string): string {
+  const primed = v.match(/^(.+?)('+)$/);
+  if (primed) return symTex(primed[1]) + primed[2];
   if (GREEK_CHARS[v]) return GREEK_CHARS[v];
   if (v.startsWith("\\")) {
+    // \[Theta] = θ ; \[CapitalTheta] = Θ (convention Mathematica)
     const name = v.slice(1);
-    const lower = name.toLowerCase();
-    if (GREEK.includes(lower) && name[0] === name[0].toLowerCase()) return "\\" + lower;
-    if (GREEK_UP.includes(name)) return "\\" + name;
-    if (GREEK.includes(lower)) return "\\" + name[0].toLowerCase() + name.slice(1);
+    if (name.startsWith("Capital")) {
+      const base = name.slice(7);
+      if (GREEK_UP.includes(base)) return "\\" + base;
+      return GREEK.includes(base.toLowerCase()) ? base[0] : `\\mathrm{${base}}`;
+    }
+    if (GREEK.includes(name.toLowerCase())) return "\\" + name.toLowerCase();
+    if (name === "Pi") return "\\pi";
     return `\\mathrm{${name}}`;
   }
   switch (v) {
@@ -208,7 +219,7 @@ const FUNCS: Record<string, string> = {
   Sin: "\\sin", Cos: "\\cos", Tan: "\\tan", Cot: "\\cot", Sec: "\\sec", Csc: "\\csc",
   Sinh: "\\sinh", Cosh: "\\cosh", Tanh: "\\tanh",
   ArcSin: "\\arcsin", ArcCos: "\\arccos", ArcTan: "\\arctan",
-  Log: "\\ln", Log10: "\\log_{10}", Log2: "\\log_{2}", Min: "\\min", Max: "\\max", Det: "\\det", Gcd: "\\gcd", GCD: "\\gcd",
+  Log: "\\ln", Ln: "\\ln", Log10: "\\log_{10}", Log2: "\\log_{2}", Min: "\\min", Max: "\\max", Det: "\\det", Gcd: "\\gcd", GCD: "\\gcd",
 };
 const ATOMIC_CALLS = new Set([...Object.keys(FUNCS), "Sqrt", "Abs", "Binomial", "Floor", "Ceiling"]);
 
@@ -252,17 +263,23 @@ function tex(n: N, prec = 0): string {
       return wrap(s, prec > 1);
     }
     case "mul": {
-      const numS = n.num.length
-        ? n.num
-            .map((f, i) => {
-              const s = tex(f, n.den.length ? 0 : 2);
-              const prev = n.num[i - 1];
-              return i > 0 && prev.t === "num" && f.t === "num" ? `\\cdot ${s}` : s;
-            })
-            .join(" ")
-        : "1";
-      if (n.den.length === 0) return wrap(numS, false);
-      const denS = n.den.map((f) => tex(f, 0)).join(" ");
+      const joinFactors = (list: N[], p: number) =>
+        list
+          .map((f, i) => {
+            const s = tex(f, p);
+            const prev = list[i - 1];
+            // Un nombre qui suit un autre facteur : « y³ 2 » serait illisible, on écrit « y³ · 2 ».
+            return i > 0 && prev && f.t === "num" ? `\\cdot ${s}` : s;
+          })
+          .join(" ");
+      if (n.den.length === 0) return wrap(joinFactors(n.num, 2), false);
+      // 1/2 m v² : la fraction numérique reste devant, comme à la main.
+      if (n.num.length > 1 && n.num[0].t === "num" && n.den.length === 1 && n.den[0].t === "num") {
+        return wrap(`\\frac{${n.num[0].v}}{${n.den[0].v}} ${joinFactors(n.num.slice(1), 2)}`, prec > 2);
+      }
+      // Une somme parmi plusieurs facteurs garde ses parenthèses, même dans une fraction.
+      const numS = n.num.length ? joinFactors(n.num, n.num.length > 1 ? 2 : 0) : "1";
+      const denS = joinFactors(n.den, n.den.length > 1 ? 2 : 0);
       return wrap(`\\frac{${numS}}{${denS}}`, prec > 2);
     }
     case "pow": {
@@ -292,7 +309,7 @@ function callTex(n: Extract<N, { t: "call" }>, prec: number): string {
     case "Abs": if (a.length === 1) return `\\left|${tex(a[0])}\\right|`; break;
     case "Floor": if (a.length === 1) return `\\left\\lfloor ${tex(a[0])}\\right\\rfloor`; break;
     case "Ceiling": if (a.length === 1) return `\\left\\lceil ${tex(a[0])}\\right\\rceil`; break;
-    case "Subscript": if (a.length === 2) return `${tex(a[0], 4)}_{${tex(a[1])}}`; break;
+    case "Subscript": if (a.length === 2) return `${a[0].t === "sym" && (a[0].v === "E" || a[0].v === "I") ? a[0].v : tex(a[0], 4)}_{${tex(a[1])}}`; break;
     case "Binomial": if (a.length === 2) return `\\binom{${tex(a[0])}}{${tex(a[1])}}`; break;
     case "Log": if (a.length === 2) return `\\log_{${tex(a[0])}}\\left(${tex(a[1])}\\right)`; break;
     case "Integrate": {
@@ -328,6 +345,8 @@ function callTex(n: Extract<N, { t: "call" }>, prec: number): string {
       break;
     }
   }
+  // f[x], f'[x] : une lettre = fonction usuelle en italique ; sinon nom de fonction en romain.
+  if (/^[A-Za-z]'*$/.test(h)) return `${symTex(h)}\\left(${args}\\right)`;
   return `\\operatorname{${h}}\\left(${args}\\right)`;
 }
 
