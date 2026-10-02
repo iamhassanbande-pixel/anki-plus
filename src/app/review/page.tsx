@@ -12,6 +12,7 @@ import { effectiveRetention } from "@/lib/retention";
 import { loadDaily, loadSettings, saveDaily, type Settings } from "@/lib/settings";
 import { directionGrade, SWIPE_LABEL, swipeState, type SwipeState } from "@/lib/gestures";
 import { haptic } from "@/lib/haptics";
+import { primeAmbient, resumeAmbient, setAmbientVolume, startAmbient, stopAmbient } from "@/lib/ambient";
 import { MathText } from "@/components/MathText";
 
 const EXTRA_MS = 5 * 60_000;
@@ -67,7 +68,7 @@ function ReviewInner() {
   const [paused, setPaused] = useState(false);
   const [spentMs, setSpentMs] = useState(0);
   const [stats, setStats] = useState({ done: 0, correct: 0, newLearned: 0 });
-  const [cfg, setCfg] = useState({ budgetMs: 0, retention: 0.9, startSpentMs: 0, swipeGrading: true, haptics: true, retentionByDeck: new Map<string, number>() });
+  const [cfg, setCfg] = useState({ budgetMs: 0, retention: 0.9, startSpentMs: 0, swipeGrading: true, haptics: true, ambient: false, ambientVolume: 0.4, retentionByDeck: new Map<string, number>() });
   const [drag, setDrag] = useState<SwipeState | null>(null);
   const [canVertical, setCanVertical] = useState(false);
   const [hintSeen, setHintSeen] = useState(() => {
@@ -80,6 +81,7 @@ function ReviewInner() {
   const [canUndo, setCanUndo] = useState(false);
   const [notice, setNotice] = useState("");
   const [reload, setReload] = useState(0);
+  const [muted, setMuted] = useState(false);
 
   const { budgetMs } = cfg;
   const doneCount = stats.done;
@@ -176,7 +178,7 @@ function ReviewInner() {
       lastRef.current = null;
       setCanUndo(false);
       setStats({ ...summary.current });
-      setCfg({ budgetMs, retention: settings.retention, startSpentMs: dailyT.spentMs, swipeGrading: settings.swipeGrading, haptics: settings.haptics, retentionByDeck });
+      setCfg({ budgetMs, retention: settings.retention, startSpentMs: dailyT.spentMs, swipeGrading: settings.swipeGrading, haptics: settings.haptics, ambient: settings.ambient, ambientVolume: settings.ambientVolume, retentionByDeck });
       setNotice(mode === "daily" && plan.newSuspended ? "Beaucoup de retard : les nouvelles cartes sont suspendues aujourd’hui." : "");
       engine.current = {
         mode,
@@ -231,6 +233,28 @@ function ReviewInner() {
       persist();
     };
   }, [phase, paused, mode, persist]);
+
+  // ----- pluie douce : seulement pendant la session du jour, en cours (pas en pause, pas à l'écran de fin) -----
+  const volumeRef = useRef(0.4);
+  useEffect(() => {
+    volumeRef.current = cfg.ambientVolume;
+    setAmbientVolume(cfg.ambientVolume);
+  }, [cfg.ambientVolume]);
+  const soundOn = mode === "daily" && cfg.ambient && !muted && phase === "running" && !paused;
+  useEffect(() => {
+    if (!soundOn) return;
+    startAmbient(volumeRef.current);
+    // Après un rechargement, iOS n'autorise le son qu'après un premier appui
+    const unlock = () => resumeAmbient();
+    const onVisible = () => document.visibilityState === "visible" && resumeAmbient();
+    window.addEventListener("pointerdown", unlock);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.removeEventListener("pointerdown", unlock);
+      document.removeEventListener("visibilitychange", onVisible);
+      stopAmbient();
+    };
+  }, [soundOn]);
 
   const reveal = useCallback(() => {
     if (item) setIntervals(previewIntervals(item.card, new Date(), cfg.retentionByDeck.get(item.card.deckId) ?? cfg.retention));
@@ -476,6 +500,9 @@ function ReviewInner() {
           <span className="rounded-full bg-border px-2 py-0.5 text-xs">Entraînement · {doneCount}</span>
         )}
         <span className="flex items-center gap-4">
+          {mode === "daily" && cfg.ambient && (
+            <button onClick={() => { setMuted((m) => !m); primeAmbient(); }} className="py-2" aria-label={muted ? "Remettre la pluie" : "Couper la pluie"}>{muted ? "🔇" : "🌧️"}</button>
+          )}
           {mode === "daily" && <button onClick={() => setPaused(true)} className="py-2" aria-label="Pause">⏸</button>}
           {canUndo && <button onClick={undo} disabled={busy} className="py-2 text-sky-600">↶</button>}
           <Link href={`/edit?id=${note.id}`} className="py-2" aria-label="Modifier la carte">✎</Link>

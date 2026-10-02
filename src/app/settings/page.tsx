@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { DEFAULT_SETTINGS, loadSettings, saveSettings, type Settings } from "@/lib/settings";
 import { FsrsOptimizer } from "@/components/FsrsOptimizer";
+import { AmbientTest } from "@/components/AmbientTest";
 
 function Row({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
@@ -66,6 +67,12 @@ export default function SettingsPage() {
       <Row label="Retour haptique" hint="Légère vibration à chaque étape. Sur iPhone, Safari n'offre pas de vibration aux sites web : une astuce est utilisée (iOS 17.4 ou plus) ; elle peut ne rien faire selon les réglages « Sons et vibrations ».">
         <input type="checkbox" checked={s.haptics} onChange={(e) => update({ haptics: e.target.checked })} className="size-6" />
       </Row>
+
+      <h2 className="pt-2 text-sm font-semibold uppercase tracking-wide text-muted">Son de concentration</h2>
+      <Row label="Pluie douce pendant la session du jour" hint="Toujours le même son, uniquement pendant tes 20 minutes : ton cerveau finit par l'associer au « mode révision ». Il s'arrête avec le chrono (pause comprise). Sur iPhone, il démarre quand tu touches « Commencer ».">
+        <input type="checkbox" checked={s.ambient} onChange={(e) => update({ ambient: e.target.checked })} className="size-6" />
+      </Row>
+      {s.ambient && <AmbientTest volume={s.ambientVolume} onVolume={(v) => update({ ambientVolume: v })} />}
 
       <h2 className="pt-2 text-sm font-semibold uppercase tracking-wide text-muted">Entraînement par dossier</h2>
       <Row label={`Points faibles : ${Math.round(s.focusRatio * 100)} %`} hint="Part des cartes tirées parmi celles que tu maîtrises mal (oubli probable, difficulté, échecs). Le reste vient de tout le dossier.">

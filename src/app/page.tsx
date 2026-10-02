@@ -13,6 +13,7 @@ import { loadDaily, loadSettings } from "@/lib/settings";
 import { BackupBanner } from "@/components/BackupBanner";
 import { FolderActions } from "@/components/FolderActions";
 import { SyncBadge } from "@/components/SyncBadge";
+import { primeAmbient } from "@/lib/ambient";
 import { State, startOfDay } from "@/lib/scheduler";
 
 function readExpanded(): Set<string> {
@@ -95,6 +96,7 @@ export default function Home() {
       nowMs: now.getTime(),
       retentionByDeck: effectiveRetention(decks, settings.retention),
       globalRetention: settings.retention,
+      ambient: settings.ambient,
       nextExam: nextExam(decks, now.getTime()),
       duplicates: duplicateDeckGroups(decks).length,
       remainingMs,
@@ -190,6 +192,7 @@ export default function Home() {
         )}
         <Link
           href="/review"
+          onClick={() => data.ambient && primeAmbient()}
           aria-disabled={!finished && workLeft + plan.examExtra === 0}
           className={`btn mt-4 inline-block bg-sky-600 px-10 ${!finished && workLeft + plan.examExtra === 0 ? "pointer-events-none opacity-40" : ""}`}
         >

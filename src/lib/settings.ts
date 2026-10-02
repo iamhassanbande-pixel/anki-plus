@@ -19,6 +19,10 @@ export interface Settings {
   swipeGrading: boolean;
   /** Légère vibration à l'affichage de la réponse, au glissement et à la note. */
   haptics: boolean;
+  /** Pluie douce pendant la session du jour (toujours le même son : il devient le signal « mode révision »). */
+  ambient: boolean;
+  /** Volume de la pluie (0,1–1). */
+  ambientVolume: number;
   /** Paramètres FSRS optimisés sur ton historique (21 poids) ; absents : valeurs par défaut. */
   fsrsParams?: number[];
   /** Résultat de la dernière optimisation appliquée. */
@@ -34,6 +38,8 @@ export const DEFAULT_SETTINGS: Settings = {
   focusUpdatesSchedule: true,
   swipeGrading: true,
   haptics: true,
+  ambient: true,
+  ambientVolume: 0.4,
 };
 
 const KEY = "app";
