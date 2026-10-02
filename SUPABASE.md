@@ -30,6 +30,15 @@ La clé « anon » est **publique par conception** (elle finit dans le code de l
 - **Hors ligne** : tout reste sur l'appareil et part au retour du réseau. Le badge ☁️ de l'accueil indique l'état et le nombre de modifications en attente.
 - **Premier lancement de cette version** : l'ancienne base locale (identifiants numériques) est recopiée automatiquement avec des UUID. L'ancienne copie n'est pas supprimée.
 
+## Déploiement (Vercel)
+
+1. Le code est sur GitHub (dépôt privé) ; chaque `git push` sur `main` redéploie automatiquement.
+2. Variables d'environnement du projet Vercel (*Settings → Environment Variables*, cocher Production, Preview et Development) :
+   `NEXT_PUBLIC_SUPABASE_URL` et `NEXT_PUBLIC_SUPABASE_ANON_KEY` (clé **publishable** uniquement, jamais la clé secrète).
+   Ces valeurs sont lues **à la construction** du site : après les avoir ajoutées ou modifiées, il faut redéployer (*Deployments → ⋯ → Redeploy*).
+3. Dans Supabase (*Authentication → URL Configuration*) : **Site URL** = l'adresse Vercel, et l'ajouter aussi aux **Redirect URLs**.
+4. iPhone : ouvrir l'adresse dans Safari → Partager → *Sur l'écran d'accueil*.
+
 ## Dépannage
 
 | Symptôme | Cause probable |
