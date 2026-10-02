@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db, duplicateDeckGroups, ensureDeckPath, mergeDuplicateDecks, SEP } from "@/lib/db";
 import { effectiveExams, examCountdown, nextExam, parseExamDate, daysToExam } from "@/lib/exams";
+import { effectiveRetention } from "@/lib/retention";
 import { buildTree, visibleRows } from "@/lib/folders";
 import { addCard, emptyHealth, type Health } from "@/lib/health";
 import { makePlanCounter, medianCardMs, planFromCounts } from "@/lib/session";
@@ -92,6 +93,8 @@ export default function Home() {
       health,
       plan,
       nowMs: now.getTime(),
+      retentionByDeck: effectiveRetention(decks, settings.retention),
+      globalRetention: settings.retention,
       nextExam: nextExam(decks, now.getTime()),
       duplicates: duplicateDeckGroups(decks).length,
       remainingMs,
@@ -212,6 +215,9 @@ export default function Home() {
                   <Link href={`/review?mode=focus&deck=${n.deck.id}`} className="min-w-0 flex-1 py-1">
                     <p className="flex items-center gap-2 truncate font-medium">
                       <span className="truncate">{n.name}</span>
+                      {n.deck.retention !== undefined && (
+                        <span className="shrink-0 rounded-full bg-border px-2 py-0.5 text-xs font-medium text-muted">🎯 {Math.round(n.deck.retention * 100)} %</span>
+                      )}
                       {exam !== null && (
                         <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${daysToExam(exam, data.nowMs) <= 7 ? "bg-orange-500/15 text-orange-600" : "bg-border text-muted"}`}>
                           📅 {examCountdown(exam, data.nowMs)}
@@ -230,6 +236,7 @@ export default function Home() {
                 <FolderActions
                   node={n}
                   paths={paths}
+                  retention={(n.deck && data.retentionByDeck.get(n.deck.id)) || data.globalRetention}
                   onExpand={() => !expanded.has(n.path) && toggle(n.path)}
                   onClose={() => setMenu(null)}
                 />

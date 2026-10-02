@@ -4,6 +4,7 @@ import { Nav } from "@/components/Nav";
 import { SWRegister } from "@/components/SWRegister";
 import { StorageGuard } from "@/components/StorageGuard";
 import { SyncManager } from "@/components/SyncManager";
+import { UpdateBanner } from "@/components/UpdateBanner";
 
 export const metadata: Metadata = {
   title: "Anki+",
@@ -26,6 +27,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <SWRegister />
         <StorageGuard />
         <SyncManager />
+        <UpdateBanner />
       </body>
     </html>
   );

@@ -2,21 +2,23 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { deleteFolder, ensureDeckPath, mergeFolders, moveFolder, moveTargets, renameFolder, SEP, setExamDate, inFolder } from "@/lib/db";
+import { deleteFolder, ensureDeckPath, mergeFolders, moveFolder, moveTargets, renameFolder, SEP, setDeckRetention, setExamDate, inFolder } from "@/lib/db";
+import { clampRetention, RETENTION_MAX, RETENTION_MIN } from "@/lib/retention";
 import { examCountdown, parseExamDate, toExamDate } from "@/lib/exams";
 import type { FolderNode } from "@/lib/folders";
 
-type Panel = "exam" | "move" | "merge" | null;
+type Panel = "exam" | "retention" | "move" | "merge" | null;
 
 const pretty = (p: string) => p.replaceAll(SEP, " › ");
 
 /** Menu d'un dossier : réviser, importer, renommer, date d'examen, déplacer, fusionner, supprimer. */
-export function FolderActions({ node, paths, onExpand, onClose }: { node: FolderNode; paths: string[]; onExpand: () => void; onClose: () => void }) {
+export function FolderActions({ node, paths, retention, onExpand, onClose }: { node: FolderNode; paths: string[]; /** Rétention qui s'applique à ce dossier (la sienne, héritée, ou le réglage général). */ retention: number; onExpand: () => void; onClose: () => void }) {
   const [panel, setPanel] = useState<Panel>(null);
   const [error, setError] = useState("");
   const [date, setDate] = useState(node.deck?.examDate ?? "");
   const [dest, setDest] = useState<string | null>(null);
   const [mergeInto, setMergeInto] = useState<string | null>(null);
+  const [ret, setRet] = useState(Math.round(retention * 100));
 
   const moveOptions = moveTargets(paths, node.path);
   const mergeOptions = paths.filter((p) => !inFolder(p, node.path) && !inFolder(node.path, p));
@@ -64,6 +66,7 @@ export function FolderActions({ node, paths, onExpand, onClose }: { node: Folder
         <button onClick={addChild} className={link}>+ Sous-dossier</button>
         <button onClick={rename} className={link}>Renommer</button>
         {node.deck && <button onClick={() => setPanel(panel === "exam" ? null : "exam")} className={link}>📅 Date d’examen</button>}
+        {node.deck && <button onClick={() => setPanel(panel === "retention" ? null : "retention")} className={link}>🎯 Rétention</button>}
         {node.deck && <button onClick={() => setPanel(panel === "move" ? null : "move")} className={link}>Déplacer</button>}
         {node.deck && <button onClick={() => setPanel(panel === "merge" ? null : "merge")} className={link}>Fusionner dans…</button>}
         <button onClick={remove} className="ml-auto text-red-600">Supprimer</button>
@@ -91,6 +94,27 @@ export function FolderActions({ node, paths, onExpand, onClose }: { node: Folder
             </p>
           )}
           <button onClick={() => setDate(toExamDate(Date.now() + 7 * 86_400_000))} className="text-muted underline">Dans une semaine</button>
+        </div>
+      )}
+
+      {panel === "retention" && node.deck && (
+        <div className="mt-3 space-y-2 rounded-lg bg-border/40 p-3">
+          <p className="text-muted">
+            Chance de te souvenir d’une carte de ce dossier le jour où elle revient. 95 % pour une matière à enjeu (plus de révisions), 85 % pour le reste (moins). Les sous-dossiers en héritent.
+          </p>
+          <div className="flex items-center gap-3">
+            <input type="range" min={RETENTION_MIN * 100} max={RETENTION_MAX * 100} value={ret} onChange={(e) => setRet(Number(e.target.value))} className="flex-1" />
+            <span className="w-12 text-right font-semibold">{ret} %</span>
+          </div>
+          <div className="flex items-center justify-between">
+            <button onClick={() => run(() => setDeckRetention(node.deck!.id, clampRetention(ret / 100)))} className="btn bg-sky-600 px-4 py-2 text-sm">Enregistrer</button>
+            {node.deck.retention !== undefined && (
+              <button onClick={() => run(() => setDeckRetention(node.deck!.id, null))} className="text-red-600">Hériter du réglage général</button>
+            )}
+          </div>
+          <p className="text-xs text-muted">
+            Actuellement : {Math.round(retention * 100)} %{node.deck.retention !== undefined ? " (propre à ce dossier)" : ""}. Ne change que les prochaines dates de révision.
+          </p>
         </div>
       )}
 

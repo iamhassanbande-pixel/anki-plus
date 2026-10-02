@@ -14,6 +14,10 @@ export interface Settings {
   focusBatch: number;
   /** Les réponses données en entraînement alimentent le planning FSRS. */
   focusUpdatesSchedule: boolean;
+  /** Noter une carte en la faisant glisser (← à revoir, → bon, ↑ facile, ↓ difficile). */
+  swipeGrading: boolean;
+  /** Légère vibration à l'affichage de la réponse, au glissement et à la note. */
+  haptics: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -23,6 +27,8 @@ export const DEFAULT_SETTINGS: Settings = {
   focusRatio: 0.8,
   focusBatch: 20,
   focusUpdatesSchedule: true,
+  swipeGrading: true,
+  haptics: true,
 };
 
 const KEY = "app";

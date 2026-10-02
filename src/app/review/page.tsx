@@ -8,7 +8,10 @@ import { db, deckFamily, SEP, setNoteSuspended, type CardRec } from "@/lib/db";
 import { GRADES, previewIntervals, reviewCard, startOfDay, State, undoReview } from "@/lib/scheduler";
 import { isLeech, medianCardMs, pickDaily, pickFocus, planStats, subjectOf, type Cand, type DailyState, type FocusState } from "@/lib/session";
 import { effectiveExams, examActive, examUrgency } from "@/lib/exams";
+import { effectiveRetention } from "@/lib/retention";
 import { loadDaily, loadSettings, saveDaily, type Settings } from "@/lib/settings";
+import { directionGrade, SWIPE_LABEL, swipeState, type SwipeState } from "@/lib/gestures";
+import { haptic } from "@/lib/haptics";
 import { MathText } from "@/components/MathText";
 
 const EXTRA_MS = 5 * 60_000;
@@ -16,6 +19,8 @@ const EXTRA_MS = 5 * 60_000;
 interface Engine {
   mode: "daily" | "focus";
   settings: Settings;
+  /** Rétention visée par dossier (id → valeur), héritage compris. */
+  retentionByDeck: Map<string, number>;
   pool: Cand[];
   budgetMs: number;
   /** Temps déjà dépensé quand la session démarre (pour le rythme des nouvelles cartes). */
@@ -60,7 +65,14 @@ function ReviewInner() {
   const [paused, setPaused] = useState(false);
   const [spentMs, setSpentMs] = useState(0);
   const [stats, setStats] = useState({ done: 0, correct: 0, newLearned: 0 });
-  const [cfg, setCfg] = useState({ budgetMs: 0, retention: 0.9, startSpentMs: 0 });
+  const [cfg, setCfg] = useState({ budgetMs: 0, retention: 0.9, startSpentMs: 0, swipeGrading: true, haptics: true, retentionByDeck: new Map<string, number>() });
+  const [drag, setDrag] = useState<SwipeState | null>(null);
+  const [canVertical, setCanVertical] = useState(false);
+  const [hintSeen, setHintSeen] = useState(() => {
+    try { return typeof window !== "undefined" && localStorage.getItem("swipeHintSeen") === "1"; } catch { return false; }
+  });
+  const startRef = useRef<{ x: number; y: number } | null>(null);
+  const crossedRef = useRef(false);
   const [leftDue, setLeftDue] = useState(0);
   const [intervals, setIntervals] = useState<Record<Grade, string> | null>(null);
   const [canUndo, setCanUndo] = useState(false);
@@ -125,6 +137,7 @@ function ReviewInner() {
       const scopeDepth = deck === "all" ? 0 : (deckName.get(deck) ?? "").split(SEP).length;
 
       const exams = effectiveExams(decks);
+      const retentionByDeck = effectiveRetention(decks, settings.retention);
       let cards = (await db.cards.where("deckId").anyOf(ids).toArray()).filter((c) => notes.has(c.noteId) && !c.suspended);
       if (tag) cards = cards.filter((c) => notes.get(c.noteId)!.tags.includes(tag));
       const pool: Cand[] = cards.map((card) => {
@@ -161,11 +174,12 @@ function ReviewInner() {
       lastRef.current = null;
       setCanUndo(false);
       setStats({ ...summary.current });
-      setCfg({ budgetMs, retention: settings.retention, startSpentMs: dailyT.spentMs });
+      setCfg({ budgetMs, retention: settings.retention, startSpentMs: dailyT.spentMs, swipeGrading: settings.swipeGrading, haptics: settings.haptics, retentionByDeck });
       setNotice(mode === "daily" && plan.newSuspended ? "Beaucoup de retard : les nouvelles cartes sont suspendues aujourd’hui." : "");
       engine.current = {
         mode,
         settings,
+        retentionByDeck,
         pool,
         budgetMs,
         startSpentMs: dailyT.spentMs,
@@ -217,20 +231,24 @@ function ReviewInner() {
   }, [phase, paused, mode, persist]);
 
   const reveal = useCallback(() => {
-    if (item) setIntervals(previewIntervals(item.card, new Date(), cfg.retention));
+    if (item) setIntervals(previewIntervals(item.card, new Date(), cfg.retentionByDeck.get(item.card.deckId) ?? cfg.retention));
+    haptic("tap", cfg.haptics);
     setRevealed(true);
-  }, [item, cfg.retention]);
+    // Les glissements haut/bas ne sont permis que si la page ne défile pas (sinon ils sont réservés au défilement).
+    setTimeout(() => setCanVertical(document.documentElement.scrollHeight <= window.innerHeight + 4), 80);
+  }, [item, cfg.retention, cfg.retentionByDeck, cfg.haptics]);
 
   const grade = useCallback(
     async (g: Grade) => {
       const e = engine.current;
       if (!item || !e || busy) return;
       setBusy(true);
+      haptic(g === Rating.Again ? "bad" : "good", cfg.haptics);
       const wasNew = item.card.fsrs.state === State.New;
       let updated: CardRec = item.card;
       let reviewId: string | undefined;
       if (e.mode === "daily" || e.settings.focusUpdatesSchedule) {
-        ({ card: updated, reviewId } = await reviewCard(item.card, g, Date.now() - shownAt.current, e.settings.retention));
+        ({ card: updated, reviewId } = await reviewCard(item.card, g, Date.now() - shownAt.current, e.retentionByDeck.get(item.card.deckId) ?? e.settings.retention));
       }
       const idx = e.pool.findIndex((c) => c.card.id === item.card.id);
       if (idx >= 0) e.pool[idx] = { ...item, card: updated };
@@ -265,7 +283,7 @@ function ReviewInner() {
         finish("checkpoint");
       } else advance();
     },
-    [item, busy, advance, persist, finish],
+    [item, busy, advance, persist, finish, cfg.haptics],
   );
 
   /** Met de côté la note de la carte affichée (toutes ses cartes) et passe à la suivante. */
@@ -406,6 +424,42 @@ function ReviewInner() {
   const ok = isTyped && revealed && norm(typed) === norm(note.back);
   const remainingMs = Math.max(0, budgetMs - spentMs);
 
+  // ----- notation par glissement -----
+  const swipeOn = cfg.swipeGrading && revealed && !busy;
+  const markHintSeen = () => {
+    setHintSeen(true);
+    try { localStorage.setItem("swipeHintSeen", "1"); } catch {}
+  };
+  const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!swipeOn || (e.target as HTMLElement).closest("button, a, input, textarea, select")) return;
+    startRef.current = { x: e.clientX, y: e.clientY };
+    crossedRef.current = false;
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+  const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const s0 = startRef.current;
+    if (!s0) return;
+    const st = swipeState(e.clientX - s0.x, e.clientY - s0.y, canVertical);
+    const reached = st.grade !== null;
+    if (reached !== crossedRef.current) {
+      crossedRef.current = reached;
+      if (reached) haptic("tick", cfg.haptics);
+    }
+    setDrag(st.progress === 0 ? null : st);
+  };
+  const endDrag = (e: React.PointerEvent<HTMLDivElement>, commit: boolean) => {
+    const s0 = startRef.current;
+    startRef.current = null;
+    if (!s0) return;
+    const st = swipeState(e.clientX - s0.x, e.clientY - s0.y, canVertical);
+    setDrag(null);
+    if (commit && st.grade) {
+      markHintSeen();
+      grade(st.grade);
+    }
+  };
+  const dragLabel = drag ? SWIPE_LABEL[directionGrade(drag.dx, drag.dy)] : null;
+
   return (
     <div className="flex min-h-[calc(100dvh-2rem)] flex-col">
       <header className="flex items-center justify-between text-sm text-muted">
@@ -437,7 +491,15 @@ function ReviewInner() {
         </div>
       ) : (
         <>
-          <div className="flex flex-1 flex-col justify-center gap-4 py-6" onClick={() => !revealed && !isTyped && reveal()}>
+          <div
+            className="flex flex-1 select-none flex-col justify-center gap-4 py-6"
+            style={swipeOn ? { touchAction: canVertical ? "none" : "pan-y" } : undefined}
+            onClick={() => !revealed && !isTyped && reveal()}
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={(e) => endDrag(e, true)}
+            onPointerCancel={(e) => endDrag(e, false)}
+          >
             <p className="text-center text-xs text-muted">{item.deckName.replaceAll(SEP, " › ")}</p>
             {isLeech(card) && (
               <div className="flex items-center justify-between gap-3 rounded-xl border border-red-500/60 bg-red-500/10 px-3 py-2 text-sm text-red-700 dark:text-red-300">
@@ -447,6 +509,18 @@ function ReviewInner() {
                   <button onClick={suspendCurrent} disabled={busy} className="font-medium underline">Suspendre</button>
                 </span>
               </div>
+            )}
+            <div
+              className="relative space-y-4"
+              style={{ transform: drag ? `translate(${drag.dx * 0.7}px, ${drag.dy * 0.7}px) rotate(${drag.dx / 25}deg)` : undefined, transition: drag ? "none" : "transform 180ms ease" }}
+            >
+            {dragLabel && drag && (
+              <span
+                className={`pointer-events-none absolute inset-x-0 top-2 z-10 mx-auto w-fit rounded-full px-5 py-2 text-base font-bold text-white shadow-lg ${dragLabel.color}`}
+                style={{ opacity: drag.grade ? 1 : 0.35 + 0.5 * drag.progress }}
+              >
+                {dragLabel.arrow} {dragLabel.text}
+              </span>
             )}
             <div className="rounded-2xl border border-border bg-card p-5 text-xl leading-relaxed">
               {cloze ? <MathText text={note.front} mathematica={m} active={card.ord} reveal={revealed} /> : <MathText text={question} mathematica={m} />}
@@ -473,17 +547,23 @@ function ReviewInner() {
                 )}
               </>
             )}
+            </div>
+            {revealed && cfg.swipeGrading && !hintSeen && (
+              <p className="text-center text-sm text-muted">
+                Glisse la carte : ← à revoir · → bon{canVertical ? " · ↑ facile · ↓ difficile" : ""}
+              </p>
+            )}
             {note.tags.length > 0 && <p className="text-center text-xs text-muted">{note.tags.map((t) => `#${t}`).join("  ")}</p>}
           </div>
 
-          <div className="pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+          <div className="pb-[max(1rem,env(safe-area-inset-bottom))]">
             {!revealed ? (
-              !isTyped && <button onClick={reveal} className="btn w-full bg-sky-600 py-4">Afficher la réponse</button>
+              !isTyped && <button onClick={reveal} className="btn min-h-[4.5rem] w-full bg-sky-600 py-5 text-lg">Afficher la réponse</button>
             ) : (
-              <div className="grid grid-cols-4 gap-2">
+              <div className="grid grid-cols-4 gap-2.5">
                 {GRADES.map(({ grade: g, label, style }) => (
-                  <button key={g} onClick={() => grade(g)} disabled={busy} className={`btn flex flex-col items-center px-1 py-3 text-sm ${style}`}>
-                    <span className="text-xs opacity-80">{intervals?.[g] ?? " "}</span>
+                  <button key={g} onClick={() => grade(g)} disabled={busy} className={`btn flex min-h-[4.5rem] flex-col items-center justify-center px-1 py-4 text-base ${style}`}>
+                    <span className="text-sm opacity-80">{intervals?.[g] ?? " "}</span>
                     {label}
                   </button>
                 ))}

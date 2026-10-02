@@ -56,6 +56,14 @@ export default function SettingsPage() {
         <input type="range" min={80} max={97} value={Math.round(s.retention * 100)} onChange={(e) => update({ retention: Number(e.target.value) / 100 })} className="w-32" />
       </Row>
 
+      <h2 className="pt-2 text-sm font-semibold uppercase tracking-wide text-muted">Révision sur téléphone</h2>
+      <Row label="Noter en glissant la carte" hint="← à revoir · → bon · ↑ facile · ↓ difficile, une fois la réponse affichée. Les boutons restent disponibles.">
+        <input type="checkbox" checked={s.swipeGrading} onChange={(e) => update({ swipeGrading: e.target.checked })} className="size-6" />
+      </Row>
+      <Row label="Retour haptique" hint="Légère vibration à chaque étape. Sur iPhone, Safari n'offre pas de vibration aux sites web : une astuce est utilisée (iOS 17.4 ou plus) ; elle peut ne rien faire selon les réglages « Sons et vibrations ».">
+        <input type="checkbox" checked={s.haptics} onChange={(e) => update({ haptics: e.target.checked })} className="size-6" />
+      </Row>
+
       <h2 className="pt-2 text-sm font-semibold uppercase tracking-wide text-muted">Entraînement par dossier</h2>
       <Row label={`Points faibles : ${Math.round(s.focusRatio * 100)} %`} hint="Part des cartes tirées parmi celles que tu maîtrises mal (oubli probable, difficulté, échecs). Le reste vient de tout le dossier.">
         <input type="range" min={50} max={95} step={5} value={Math.round(s.focusRatio * 100)} onChange={(e) => update({ focusRatio: Number(e.target.value) / 100 })} className="w-32" />

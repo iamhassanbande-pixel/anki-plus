@@ -18,6 +18,8 @@ export interface Deck extends Syncable {
   createdAt: Date;
   /** Jour de l'examen « AAAA-MM-JJ ». Les sous-dossiers en héritent, sauf s'ils ont leur propre date. */
   examDate?: string;
+  /** Rétention visée propre à ce dossier (0,80–0,97) ; héritée par les sous-dossiers. Absente : réglage général. */
+  retention?: number;
 }
 
 export type NoteType = "basic" | "reversed" | "cloze" | "typed";
@@ -383,6 +385,7 @@ export async function mergeDuplicateDecks(): Promise<number> {
       for (const d of others) {
         await moveDeckContents(d.id, keeper.id);
         if (d.examDate && !keeper.examDate) await db.decks.update(keeper.id, { examDate: d.examDate });
+        if (d.retention && !keeper.retention) await db.decks.update(keeper.id, { retention: d.retention });
         await db.decks.delete(d.id);
         removed++;
       }
@@ -390,6 +393,9 @@ export async function mergeDuplicateDecks(): Promise<number> {
     return removed;
   });
 }
+
+/** Fixe ou efface (null : hérite) la rétention visée d'un dossier. */
+export const setDeckRetention = (deckId: string, retention: number | null) => db.decks.update(deckId, { retention: retention ?? undefined });
 
 /** Fixe (« AAAA-MM-JJ ») ou efface (null) la date d'examen d'un dossier. */
 export const setExamDate = (deckId: string, date: string | null) => db.decks.update(deckId, { examDate: date ?? undefined });
