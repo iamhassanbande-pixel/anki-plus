@@ -67,6 +67,9 @@ export interface ImageRec extends Syncable {
   data: string;
 }
 
+/** Avant de voir la réponse : « Je sais » (sure) ou « Pas sûr » (unsure). */
+export type Confidence = "sure" | "unsure";
+
 export interface ReviewRec extends Syncable {
   id: string;
   cardId: string;
@@ -77,6 +80,8 @@ export interface ReviewRec extends Syncable {
   state?: number;
   /** Intervalle (jours) de la carte avant la réponse : sert à isoler les cartes « anciennes ». Absent des anciennes entrées. */
   ivl?: number;
+  /** Confiance annoncée avant la réponse ; absente si non demandée (nouvelle carte, saisie, réglage désactivé). */
+  conf?: Confidence;
 }
 
 export interface SettingRec extends Syncable {

@@ -48,6 +48,12 @@ export default function SettingsPage() {
       <Row label="Durée (minutes)" hint="Le chrono ne compte que le temps actif. À la fin, la carte en cours est terminée, jamais coupée.">
         <input type="number" inputMode="numeric" min={1} max={180} value={s.dailyMinutes} onChange={(e) => update({ dailyMinutes: num(e.target.value, 1, 180, DEFAULT_SETTINGS.dailyMinutes) })} className="field w-20 text-center" />
       </Row>
+      <Row label="Mini-session (minutes)" hint="Bouton « Juste quelques minutes » de l'accueil, pour les jours sans énergie : 3 minutes comptent pour ta série et pour ton objectif de la semaine.">
+        <input type="number" inputMode="numeric" min={1} max={10} value={s.miniMinutes} onChange={(e) => update({ miniMinutes: num(e.target.value, 1, 10, DEFAULT_SETTINGS.miniMinutes) })} className="field w-20 text-center" />
+      </Row>
+      <Row label="Objectif : jours par semaine" hint="Réviser 5 jours sur 7 vaut presque autant que 7 sur 7. Rater un jour n'efface pas ta semaine.">
+        <input type="number" inputMode="numeric" min={1} max={7} value={s.weeklyGoalDays} onChange={(e) => update({ weeklyGoalDays: num(e.target.value, 1, 7, DEFAULT_SETTINGS.weeklyGoalDays) })} className="field w-20 text-center" />
+      </Row>
       <Row label="Nouvelles cartes / jour" hint="Réparties entre les matières et introduites au fil de la session. Suspendues automatiquement si tu as trop de retard.">
         <input type="number" inputMode="numeric" min={0} max={200} value={s.newPerDay} onChange={(e) => update({ newPerDay: num(e.target.value, 0, 200, DEFAULT_SETTINGS.newPerDay) })} className="field w-20 text-center" />
       </Row>
@@ -56,6 +62,10 @@ export default function SettingsPage() {
         hint="Chance de te souvenir d'une carte le jour où elle revient. Plus haut = plus de révisions ; 90 % est un bon équilibre, 85 % allège nettement la charge, 95 % l'alourdit."
       >
         <input type="range" min={80} max={97} value={Math.round(s.retention * 100)} onChange={(e) => update({ retention: Number(e.target.value) / 100 })} className="w-32" />
+      </Row>
+
+      <Row label="Confiance avant la réponse" hint="Avant de retourner une carte déjà vue, dis « Je sais » ou « Pas sûr ». Les statistiques te montrent ensuite quand tu te surestimes. Une touche de plus par carte (au clavier : 1 = Je sais, 2 = Pas sûr).">
+        <input type="checkbox" checked={s.confidence} onChange={(e) => update({ confidence: e.target.checked })} className="size-6" />
       </Row>
 
       <FsrsOptimizer settings={s} onChange={update} />
@@ -73,6 +83,10 @@ export default function SettingsPage() {
         <input type="checkbox" checked={s.ambient} onChange={(e) => update({ ambient: e.target.checked })} className="size-6" />
       </Row>
       {s.ambient && <AmbientTest volume={s.ambientVolume} onVolume={(v) => update({ ambientVolume: v })} />}
+
+      <Row label="Carillon de fin de session" hint="Un court carillon (quatre notes) à la fin de la session du jour : le signal « c'est fini, bravo », qui répond à la pluie du début. Même volume que la pluie.">
+        <input type="checkbox" checked={s.endSound} onChange={(e) => update({ endSound: e.target.checked })} className="size-6" />
+      </Row>
 
       <h2 className="pt-2 text-sm font-semibold uppercase tracking-wide text-muted">Entraînement par dossier</h2>
       <Row label={`Points faibles : ${Math.round(s.focusRatio * 100)} %`} hint="Part des cartes tirées parmi celles que tu maîtrises mal (oubli probable, difficulté, échecs). Le reste vient de tout le dossier.">

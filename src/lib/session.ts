@@ -54,6 +54,11 @@ export function weakness(card: CardRec, now = new Date(), retention?: number): n
 /** Cartes qui résistent : beaucoup d'échecs. */
 export const isLeech = (card: CardRec) => card.fsrs.lapses >= LEECH_LAPSES;
 
+/** Nombre d'oublis à partir duquel on suggère de reformuler la carte, avant qu'elle ne devienne « rebelle ». */
+export const STRUGGLE_LAPSES = 3;
+/** Carte qui résiste sans être encore rebelle : ratée plusieurs fois, probablement trop chargée. */
+export const isStruggling = (card: CardRec) => card.fsrs.lapses >= STRUGGLE_LAPSES && card.fsrs.lapses < LEECH_LAPSES;
+
 // ---------- session du jour ----------
 
 export interface DailyState {

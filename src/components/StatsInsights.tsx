@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { deltaPercent, formatDuration, type RetentionWindow, type SubjectTime, type WeeklyReport } from "@/lib/stats";
+import { deltaPercent, formatDuration, type Calibration, type RetentionWindow, type SubjectTime, type WeeklyReport } from "@/lib/stats";
 
 const pct = (r: number | null) => (r === null ? "—" : `${Math.round(r * 100)} %`);
 const subjectLabel = (s: string) => s.replaceAll("::", " › ");
@@ -105,6 +105,36 @@ export function SubjectTimeCard({ week, month }: { week: SubjectTime[]; month: S
           ))}
         </ul>
       )}
+    </section>
+  );
+}
+
+/** Confiance annoncée avant la réponse contre réussite réelle : montre quand on se surestime. */
+export function ConfidenceCard({ cal }: { cal: Calibration }) {
+  if (cal.sure.n + cal.unsure.n === 0) return null;
+  const v =
+    cal.sure.n < 20 || cal.sure.rate === null
+      ? { text: "Pas encore assez de réponses avec confiance pour conclure (20 « Je sais » minimum).", cls: "text-muted" }
+      : cal.sure.rate < 0.85
+        ? { text: "Tu te trompes encore trop souvent quand tu dis « Je sais » : avant de retourner une carte, dis ou écris la réponse en entier.", cls: "text-orange-600" }
+        : { text: "Ta confiance est fiable : quand tu dis « Je sais », c'est vrai.", cls: "text-green-600" };
+  const rows: [string, string][] = [
+    ["Quand tu dis « Je sais »", `${pct(cal.sure.rate)} de réussite · ${cal.sure.n}`],
+    ["Quand tu hésites", `${pct(cal.unsure.rate)} de réussite · ${cal.unsure.n}`],
+    ["« Je sais » suivi d'un oubli", `${cal.overconfident}`],
+  ];
+  return (
+    <section className="rounded-xl border border-border bg-card p-4">
+      <p className="mb-3 text-sm text-muted">Confiance avant la réponse <span className="text-xs">(30 derniers jours, cartes déjà vues)</span></p>
+      <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-2 text-sm">
+        {rows.map(([label, value]) => (
+          <div key={label} className="contents">
+            <dt className="text-muted">{label}</dt>
+            <dd className="text-right font-semibold">{value}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className={`mt-3 text-sm ${v.cls}`}>{v.text}</p>
     </section>
   );
 }

@@ -39,3 +39,30 @@ body {
 .field {
   @apply w-full rounded-xl border border-border bg-card px-3 py-2.5 text-base outline-none focus:ring-2 focus:ring-sky-500;
 }
+
+/* Fin de session : confettis et apparition en douceur (désactivés si l'utilisateur réduit les animations). */
+@keyframes confetti-fall {
+  0% { transform: translate3d(0, -10vh, 0) rotate(0deg); opacity: 1; }
+  100% { transform: translate3d(var(--dx, 0), 105vh, 0) rotate(540deg); opacity: 0.9; }
+}
+@keyframes pop-in {
+  0% { transform: scale(0.4); opacity: 0; }
+  70% { transform: scale(1.15); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+.confetti {
+  position: absolute;
+  top: 0;
+  width: 8px;
+  height: 14px;
+  border-radius: 2px;
+  opacity: 0;
+  animation: confetti-fall var(--dur, 2.6s) ease-in forwards;
+}
+.pop-in {
+  animation: pop-in 450ms ease-out both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .confetti { display: none; }
+  .pop-in { animation: none; }
+}

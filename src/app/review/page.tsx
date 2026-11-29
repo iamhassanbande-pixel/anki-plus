@@ -4,16 +4,18 @@ import Link from "next/link";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Rating, type Grade } from "ts-fsrs";
-import { db, deckFamily, SEP, setNoteSuspended, type CardRec } from "@/lib/db";
+import { db, deckFamily, SEP, setNoteSuspended, type CardRec, type Confidence } from "@/lib/db";
 import { GRADES, previewIntervals, reviewCard, startOfDay, State, undoReview } from "@/lib/scheduler";
-import { isLeech, medianCardMs, pickDaily, pickFocus, planStats, subjectOf, type Cand, type DailyState, type FocusState } from "@/lib/session";
+import { isLeech, isStruggling, medianCardMs, pickDaily, pickFocus, planStats, subjectOf, type Cand, type DailyState, type FocusState } from "@/lib/session";
 import { effectiveExams, examActive, examUrgency } from "@/lib/exams";
 import { effectiveRetention } from "@/lib/retention";
-import { loadDaily, loadSettings, saveDaily, type Settings } from "@/lib/settings";
+import { dateKey, loadDaily, loadSettings, saveDaily, type Settings } from "@/lib/settings";
+import { currentStreak, loadActiveDays, milestoneFor, weekProgress } from "@/lib/streak";
 import { directionGrade, SWIPE_LABEL, swipeState, type SwipeState } from "@/lib/gestures";
 import { haptic } from "@/lib/haptics";
-import { primeAmbient, resumeAmbient, setAmbientVolume, startAmbient, stopAmbient } from "@/lib/ambient";
+import { playChime, primeAmbient, primeChime, resumeAmbient, setAmbientVolume, startAmbient, stopAmbient } from "@/lib/ambient";
 import { MathText } from "@/components/MathText";
+import { Celebration } from "@/components/Celebration";
 
 const EXTRA_MS = 5 * 60_000;
 /** Débordement toléré avant de considérer que la page défile (zone sûre en haut des iPhone à encoche, etc.). */
@@ -37,9 +39,23 @@ interface Last {
   reviewId?: string;
   wasNew: boolean;
   correct: boolean;
+  /** « Je sais » suivi d'un oubli. */
+  over: boolean;
 }
 
 type Phase = "loading" | "already" | "running" | "checkpoint" | "done";
+
+/** Vrai si ce message de félicitations a déjà été montré aujourd'hui (sinon le marque comme montré). */
+function seenToday(kind: string): boolean {
+  try {
+    const key = `celebrated:${dateKey()}:${kind}`;
+    if (localStorage.getItem(key)) return true;
+    localStorage.setItem(key, "1");
+    return false;
+  } catch {
+    return false;
+  }
+}
 
 const norm = (s: string) => s.replace(/[$\s]/g, "").toLowerCase();
 const clock = (ms: number) => {
@@ -52,13 +68,17 @@ function ReviewInner() {
   const deck = params.get("deck") ?? "all";
   const tag = params.get("tag");
   const mode: "daily" | "focus" = params.get("mode") === "focus" || params.get("free") === "1" ? "focus" : "daily";
+  /** Mini-session : quelques minutes seulement, qui comptent quand même pour la série et la journée. */
+  const mini = mode === "daily" && params.get("mini") === "1";
 
   const engine = useRef<Engine | null>(null);
   const shownAt = useRef(0);
   const spentRef = useRef(0);
   const extraRef = useRef(0);
   const lastRef = useRef<Last | null>(null);
-  const summary = useRef({ done: 0, correct: 0, newLearned: 0 });
+  const summary = useRef({ done: 0, correct: 0, newLearned: 0, overconfident: 0 });
+  /** Confiance annoncée pour la carte affichée (absente si non demandée). */
+  const confRef = useRef<Confidence | undefined>(undefined);
 
   const [phase, setPhase] = useState<Phase>("loading");
   const [item, setItem] = useState<Cand | null>(null);
@@ -67,8 +87,8 @@ function ReviewInner() {
   const [busy, setBusy] = useState(false);
   const [paused, setPaused] = useState(false);
   const [spentMs, setSpentMs] = useState(0);
-  const [stats, setStats] = useState({ done: 0, correct: 0, newLearned: 0 });
-  const [cfg, setCfg] = useState({ budgetMs: 0, retention: 0.9, startSpentMs: 0, swipeGrading: true, haptics: true, ambient: false, ambientVolume: 0.4, retentionByDeck: new Map<string, number>() });
+  const [stats, setStats] = useState({ done: 0, correct: 0, newLearned: 0, overconfident: 0 });
+  const [cfg, setCfg] = useState({ budgetMs: 0, confidence: true, retention: 0.9, startSpentMs: 0, swipeGrading: true, haptics: true, ambient: false, ambientVolume: 0.4, retentionByDeck: new Map<string, number>() });
   const [drag, setDrag] = useState<SwipeState | null>(null);
   const [canVertical, setCanVertical] = useState(false);
   const [hintSeen, setHintSeen] = useState(() => {
@@ -82,6 +102,7 @@ function ReviewInner() {
   const [notice, setNotice] = useState("");
   const [reload, setReload] = useState(0);
   const [muted, setMuted] = useState(false);
+  const [celebrate, setCelebrate] = useState<{ streak: number; milestone: number | null; goalReached: boolean } | null>(null);
 
   const { budgetMs } = cfg;
   const doneCount = stats.done;
@@ -124,6 +145,7 @@ function ReviewInner() {
     if (!picked) return finish("done");
     setItem(picked);
     setRevealed(false);
+    confRef.current = undefined;
     setIntervals(null);
     setTyped("");
     shownAt.current = now;
@@ -160,7 +182,9 @@ function ReviewInner() {
         if (s) introduced.set(s, (introduced.get(s) ?? 0) + 1);
       }
 
-      const budgetMs = settings.dailyMinutes * 60_000 + dailyT.extraMs;
+      const fullBudgetMs = settings.dailyMinutes * 60_000 + dailyT.extraMs;
+      // Mini-session : le chrono s'arrête après quelques minutes (le temps compte dans la journée).
+      const budgetMs = mini ? Math.min(fullBudgetMs, dailyT.spentMs + settings.miniMinutes * 60_000) : fullBudgetMs;
       const plan = planStats(cards, {
         exam: { examAt: new Map([...exams].map(([id, e]) => [id, e.at])), retention: settings.retention },
         now,
@@ -174,11 +198,11 @@ function ReviewInner() {
       spentRef.current = dailyT.spentMs;
       extraRef.current = dailyT.extraMs;
       setSpentMs(dailyT.spentMs);
-      summary.current = { done: 0, correct: 0, newLearned: 0 };
+      summary.current = { done: 0, correct: 0, newLearned: 0, overconfident: 0 };
       lastRef.current = null;
       setCanUndo(false);
       setStats({ ...summary.current });
-      setCfg({ budgetMs, retention: settings.retention, startSpentMs: dailyT.spentMs, swipeGrading: settings.swipeGrading, haptics: settings.haptics, ambient: settings.ambient, ambientVolume: settings.ambientVolume, retentionByDeck });
+      setCfg({ budgetMs, confidence: settings.confidence, retention: settings.retention, startSpentMs: dailyT.spentMs, swipeGrading: settings.swipeGrading, haptics: settings.haptics, ambient: settings.ambient, ambientVolume: settings.ambientVolume, retentionByDeck });
       setNotice(mode === "daily" && plan.newSuspended ? "Beaucoup de retard : les nouvelles cartes sont suspendues aujourd’hui." : "");
       engine.current = {
         mode,
@@ -191,7 +215,8 @@ function ReviewInner() {
           now: Date.now(),
           endsAt: Date.now(),
           elapsedFrac: 0,
-          newQuota: plan.newToday,
+          // En mini-session, les révisions dues passent avant le neuf (sinon 3 minutes ne serviraient qu'à introduire des cartes).
+          newQuota: mini && plan.dueReviews + plan.dueLearning + plan.examExtra > 0 ? 0 : plan.newToday,
           newShown: 0,
           buried: new Set(),
           recentSubjects: [],
@@ -209,7 +234,7 @@ function ReviewInner() {
     return () => {
       cancelled = true;
     };
-  }, [deck, tag, mode, reload, advance]);
+  }, [deck, tag, mode, mini, reload, advance]);
 
   // ----- chronomètre : temps actif uniquement (onglet visible, hors pause) -----
   useEffect(() => {
@@ -256,6 +281,35 @@ function ReviewInner() {
     };
   }, [soundOn]);
 
+  // Le carillon de fin ne peut jouer que si le navigateur l'a autorisé : on le prépare au premier appui de la session.
+  useEffect(() => {
+    const unlock = () => primeChime();
+    window.addEventListener("pointerdown", unlock, { once: true });
+    return () => window.removeEventListener("pointerdown", unlock);
+  }, []);
+
+  // ----- fin de la session du jour : carillon, série, paliers, objectif de la semaine -----
+  useEffect(() => {
+    if (phase !== "done" || mode !== "daily" || stats.done === 0) return;
+    let cancelled = false;
+    (async () => {
+      const now = new Date();
+      const days = await loadActiveDays(new Date(startOfDay(now).getTime() - 400 * 86_400_000));
+      if (cancelled) return;
+      const settings = engine.current?.settings;
+      const streak = currentStreak(days, now);
+      const milestone = milestoneFor(streak);
+      // « === » : on fête le jour où l'objectif est atteint, pas tous les jours suivants de la semaine
+      const reachedGoal = weekProgress(days, now).active === (settings?.weeklyGoalDays ?? 5);
+      setCelebrate({ streak, milestone: milestone && !seenToday("milestone") ? milestone : null, goalReached: reachedGoal && !seenToday("goal") });
+      if (settings?.endSound ?? true) playChime(settings?.ambientVolume ?? 0.4);
+      haptic("good", settings?.haptics ?? true);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [phase, mode, stats.done]);
+
   const reveal = useCallback(() => {
     if (item) setIntervals(previewIntervals(item.card, new Date(), cfg.retentionByDeck.get(item.card.deckId) ?? cfg.retention));
     haptic("tap", cfg.haptics);
@@ -263,6 +317,15 @@ function ReviewInner() {
     // Les glissements haut/bas ne sont permis que si la page ne défile pas (sinon ils sont réservés au défilement).
     setTimeout(() => setCanVertical(document.documentElement.scrollHeight - window.innerHeight <= SCROLL_TOLERANCE_PX), 80);
   }, [item, cfg.retention, cfg.retentionByDeck, cfg.haptics]);
+
+  /** Affiche la réponse en enregistrant la confiance annoncée (« Je sais » / « Pas sûr »). */
+  const revealWith = useCallback(
+    (c: Confidence) => {
+      confRef.current = c;
+      reveal();
+    },
+    [reveal],
+  );
 
   const grade = useCallback(
     async (g: Grade) => {
@@ -274,7 +337,7 @@ function ReviewInner() {
       let updated: CardRec = item.card;
       let reviewId: string | undefined;
       if (e.mode === "daily" || e.settings.focusUpdatesSchedule) {
-        ({ card: updated, reviewId } = await reviewCard(item.card, g, Date.now() - shownAt.current, e.retentionByDeck.get(item.card.deckId) ?? e.settings.retention));
+        ({ card: updated, reviewId } = await reviewCard(item.card, g, Date.now() - shownAt.current, e.retentionByDeck.get(item.card.deckId) ?? e.settings.retention, confRef.current));
       }
       const idx = e.pool.findIndex((c) => c.card.id === item.card.id);
       if (idx >= 0) e.pool[idx] = { ...item, card: updated };
@@ -293,10 +356,12 @@ function ReviewInner() {
       }
 
       const correct = g !== Rating.Again;
+      const over = confRef.current === "sure" && !correct;
       summary.current.done++;
+      if (over) summary.current.overconfident++;
       if (correct) summary.current.correct++;
       if (wasNew) summary.current.newLearned++;
-      lastRef.current = { prev: item, reviewId, wasNew, correct };
+      lastRef.current = { prev: item, reviewId, wasNew, correct, over };
       setCanUndo(true);
       setStats({ ...summary.current });
       setBusy(false);
@@ -351,12 +416,14 @@ function ReviewInner() {
     }
     summary.current.done--;
     if (l.correct) summary.current.correct--;
+    if (l.over) summary.current.overconfident--;
     if (l.wasNew) summary.current.newLearned--;
     lastRef.current = null;
     setCanUndo(false);
     setStats({ ...summary.current });
     setItem(l.prev);
     setRevealed(false);
+    confRef.current = undefined;
     setIntervals(null);
     setTyped("");
     shownAt.current = Date.now();
@@ -366,14 +433,16 @@ function ReviewInner() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (phase !== "running" || !item || paused || e.target instanceof HTMLInputElement) return;
-      if (!revealed && (e.key === " " || e.key === "Enter")) { e.preventDefault(); reveal(); }
+      const askConf = cfg.confidence && item.note.type !== "typed" && item.card.fsrs.state !== State.New;
+      if (!revealed && askConf && (e.key === "1" || e.key === "2")) revealWith(e.key === "1" ? "sure" : "unsure");
+      else if (!revealed && (e.key === " " || e.key === "Enter")) { e.preventDefault(); reveal(); }
       else if (revealed && ["1", "2", "3", "4"].includes(e.key)) grade(GRADES[Number(e.key) - 1].grade);
       else if (revealed && (e.key === " " || e.key === "Enter")) { e.preventDefault(); grade(GRADES[2].grade); }
       else if (e.key === "z" && canUndo) undo();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [phase, item, paused, revealed, reveal, grade, undo, canUndo]);
+  }, [phase, item, paused, revealed, reveal, revealWith, cfg.confidence, grade, undo, canUndo]);
 
   // ----- écrans hors carte -----
   if (phase === "loading") return <p className="pt-10 text-center text-muted">Chargement…</p>;
@@ -409,16 +478,26 @@ function ReviewInner() {
     const rate = s.done ? Math.round((s.correct / s.done) * 100) : 0;
     return (
       <div className="pt-20 text-center">
-        <p className="text-5xl">{phase === "done" ? "🎉" : "💪"}</p>
+        <p className={`text-5xl ${phase === "done" ? "pop-in" : ""}`}>{phase === "done" ? "🎉" : "💪"}</p>
         <h1 className="mt-4 text-2xl font-bold">
-          {phase === "checkpoint" ? `${s.done} cartes déjà !` : s.done > 0 ? "Session terminée" : mode === "daily" ? "Rien à réviser" : "Aucune carte ici"}
+          {phase === "checkpoint" ? `${s.done} cartes déjà !` : s.done > 0 ? (mini ? "Mini-session faite" : "Session terminée") : mode === "daily" ? "Rien à réviser" : "Aucune carte ici"}
         </h1>
+        {mini && phase === "done" && s.done > 0 && <p className="mt-1 text-sm text-muted">Ta série est sauvée : tu peux t’arrêter là.</p>}
         {s.done > 0 && (
           <p className="mt-1 text-muted">
             {s.done} carte{s.done > 1 ? "s" : ""} · {rate} % de réussite{s.newLearned ? ` · ${s.newLearned} nouvelle${s.newLearned > 1 ? "s" : ""}` : ""}
             {mode === "daily" ? ` · ${clock(spentMs - cfg.startSpentMs)}` : ""}
           </p>
         )}
+        {phase === "done" && mode === "daily" && celebrate && s.done > 0 && (
+          <div className="mt-3 space-y-1">
+            <p className="pop-in text-lg font-semibold">🔥 {celebrate.streak} jour{celebrate.streak > 1 ? "s" : ""} de suite</p>
+            {celebrate.milestone && <p className="pop-in text-base font-semibold text-amber-600">🏆 Palier atteint : {celebrate.milestone} jours !</p>}
+            {celebrate.goalReached && <p className="pop-in text-base font-semibold text-green-600">✅ Objectif de la semaine atteint</p>}
+            <Celebration count={celebrate.milestone ? 40 : 16} />
+          </div>
+        )}
+        {s.overconfident > 0 && <p className="mt-1 text-sm text-orange-600">Confiance trompeuse : {s.overconfident} fois « Je sais » suivi d’un oubli. Ce sont tes vraies lacunes.</p>}
         {mode === "daily" && left > 0 && <p className="mt-1 text-sm text-muted">{left} carte{left > 1 ? "s" : ""} encore due{left > 1 ? "s" : ""} : les plus fragiles ont été faites en premier, le reste t’attend demain.</p>}
         <div className="mt-6 flex flex-col items-center gap-3">
           {phase === "checkpoint" ? (
@@ -429,6 +508,7 @@ function ReviewInner() {
           ) : (
             <>
               <Link href="/" className="btn inline-block bg-sky-600 px-8">Retour</Link>
+              {mini && <Link href="/review" className="text-sm text-sky-600 underline">Continuer la session du jour</Link>}
               {mode === "daily" && <Link href="/review?mode=focus" className="text-sm text-sky-600 underline">S’entraîner sur mes points faibles</Link>}
             </>
           )}
@@ -447,6 +527,8 @@ function ReviewInner() {
   const question = flipped ? note.back : note.front;
   const answer = flipped ? note.front : note.back;
   const isTyped = note.type === "typed";
+  /** Carte déjà vue : on demande la confiance avant de retourner (pas pour une nouvelle carte ni une saisie). */
+  const askConf = cfg.confidence && !isTyped && card.fsrs.state !== State.New;
   const ok = isTyped && revealed && norm(typed) === norm(note.back);
   const remainingMs = Math.max(0, budgetMs - spentMs);
 
@@ -527,7 +609,7 @@ function ReviewInner() {
           <div
             className="flex flex-1 select-none flex-col justify-center gap-4 py-6"
             style={swipeOn ? { touchAction: canVertical ? "none" : "pan-y" } : undefined}
-            onClick={() => !revealed && !isTyped && reveal()}
+            onClick={() => !revealed && !isTyped && !askConf && reveal()}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
             onPointerUp={(e) => endDrag(e, true)}
@@ -539,8 +621,18 @@ function ReviewInner() {
                 <span>🩸 Carte rebelle : {card.fsrs.lapses} oublis. Reformule-la ou mets-la de côté.</span>
                 <span className="flex shrink-0 gap-3">
                   <Link href={`/edit?id=${note.id}`} className="font-medium underline">Modifier</Link>
+                  <Link href={`/add?from=${note.id}`} className="font-medium underline">Couper en deux</Link>
                   <button onClick={suspendCurrent} disabled={busy} className="font-medium underline">Suspendre</button>
                 </span>
+              </div>
+            )}
+            {revealed && isStruggling(card) && (
+              <div className="rounded-xl border border-orange-500/60 bg-orange-500/10 px-3 py-2 text-sm text-orange-700 dark:text-orange-300">
+                <p>⚠️ Ratée {card.fsrs.lapses} fois. Une carte qu’on rate souvent est souvent trop chargée : une seule idée par carte.</p>
+                <p className="mt-1 flex gap-4">
+                  <Link href={`/edit?id=${note.id}`} className="font-medium underline">Reformuler</Link>
+                  <Link href={`/add?from=${note.id}`} className="font-medium underline">Couper en deux</Link>
+                </p>
               </div>
             )}
             <div
@@ -591,7 +683,15 @@ function ReviewInner() {
 
           <div className="pb-[max(1rem,env(safe-area-inset-bottom))]">
             {!revealed ? (
-              !isTyped && <button onClick={reveal} className="btn min-h-[4.5rem] w-full bg-sky-600 py-5 text-lg">Afficher la réponse</button>
+              !isTyped &&
+              (askConf ? (
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button onClick={() => revealWith("sure")} className="btn min-h-[4.5rem] bg-emerald-600 py-5 text-lg">🙂 Je sais</button>
+                  <button onClick={() => revealWith("unsure")} className="btn min-h-[4.5rem] bg-amber-600 py-5 text-lg">🤔 Pas sûr</button>
+                </div>
+              ) : (
+                <button onClick={reveal} className="btn min-h-[4.5rem] w-full bg-sky-600 py-5 text-lg">Afficher la réponse</button>
+              ))
             ) : (
               <div className="grid grid-cols-4 gap-2.5">
                 {GRADES.map(({ grade: g, label, style }) => (

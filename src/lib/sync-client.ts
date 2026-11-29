@@ -99,6 +99,8 @@ export function supabaseRemote(c: SupabaseClient, userId: string): Remote {
 
 // ---------- compte ----------
 
+const LAST_OK_KEY = "anki-plus:sync:last-ok";
+
 const store = {
   get: (k: string) => {
     try { return localStorage.getItem(k); } catch { return null; }
@@ -192,10 +194,17 @@ async function runOnce() {
     // Deux appareils ont pu créer le même dossier avant de se synchroniser : on les réunit (pas pendant une révision,
     // pour ne pas déplacer des cartes en cours de session), puis on renvoie ce changement.
     if (!location.pathname.startsWith("/review") && (await mergeDuplicateDecks()) > 0) again = true;
-    setStatus({ phase: "idle", lastSyncAt: Date.now(), error: undefined, pending: await engine.pendingCount() });
+    const now = Date.now();
+    store.set(LAST_OK_KEY, String(now)); // survit au rechargement : sert à signaler une synchro interrompue depuis longtemps
+    setStatus({ phase: "idle", lastSyncAt: now, error: undefined, pending: await engine.pendingCount() });
   } catch (e) {
     const offline = (typeof navigator !== "undefined" && !navigator.onLine) || (e as { network?: boolean }).network || isNetworkMessage(String((e as Error)?.message ?? e));
-    setStatus({ phase: offline ? "offline" : "error", error: offline ? undefined : explain(e), pending: await engine.pendingCount() });
+    setStatus({
+      phase: offline ? "offline" : "error",
+      error: offline ? undefined : explain(e),
+      lastSyncAt: status.lastSyncAt ?? (Number(store.get(LAST_OK_KEY)) || undefined),
+      pending: await engine.pendingCount(),
+    });
   }
 }
 

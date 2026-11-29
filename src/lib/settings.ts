@@ -5,6 +5,12 @@ import { setFsrsWeights } from "./fsrs-weights";
 export interface Settings {
   /** Durée de la session quotidienne. */
   dailyMinutes: number;
+  /** Objectif de régularité : jours à réviser par semaine (1–7). Plus souple qu'une série sans faille. */
+  weeklyGoalDays: number;
+  /** Demander « Je sais / Pas sûr » avant de retourner une carte déjà vue (alimente la page Statistiques). */
+  confidence: boolean;
+  /** Durée de la mini-session (« juste quelques minutes »), pour les jours sans énergie. */
+  miniMinutes: number;
   /** Nouvelles cartes introduites par jour, tous dossiers confondus. */
   newPerDay: number;
   /** Probabilité visée de se souvenir d'une carte le jour de sa révision (0.80–0.97). */
@@ -21,6 +27,8 @@ export interface Settings {
   haptics: boolean;
   /** Pluie douce pendant la session du jour (toujours le même son : il devient le signal « mode révision »). */
   ambient: boolean;
+  /** Court carillon à la fin de la session du jour. */
+  endSound: boolean;
   /** Volume de la pluie (0,1–1). */
   ambientVolume: number;
   /** Paramètres FSRS optimisés sur ton historique (21 poids) ; absents : valeurs par défaut. */
@@ -31,6 +39,9 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Settings = {
   dailyMinutes: 20,
+  weeklyGoalDays: 5,
+  confidence: true,
+  miniMinutes: 3,
   newPerDay: 10,
   retention: 0.9,
   focusRatio: 0.8,
@@ -39,6 +50,7 @@ export const DEFAULT_SETTINGS: Settings = {
   swipeGrading: true,
   haptics: true,
   ambient: true,
+  endSound: true,
   ambientVolume: 0.4,
 };
 
