@@ -27,6 +27,8 @@ export interface Settings {
   haptics: boolean;
   /** Pluie douce pendant la session du jour (toujours le même son : il devient le signal « mode révision »). */
   ambient: boolean;
+  /** Court carillon à la fin de la session du jour. */
+  endSound: boolean;
   /** Volume de la pluie (0,1–1). */
   ambientVolume: number;
   /** Paramètres FSRS optimisés sur ton historique (21 poids) ; absents : valeurs par défaut. */
@@ -48,6 +50,7 @@ export const DEFAULT_SETTINGS: Settings = {
   swipeGrading: true,
   haptics: true,
   ambient: true,
+  endSound: true,
   ambientVolume: 0.4,
 };
 

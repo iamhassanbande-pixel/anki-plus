@@ -84,6 +84,10 @@ export default function SettingsPage() {
       </Row>
       {s.ambient && <AmbientTest volume={s.ambientVolume} onVolume={(v) => update({ ambientVolume: v })} />}
 
+      <Row label="Carillon de fin de session" hint="Un court carillon (quatre notes) à la fin de la session du jour : le signal « c'est fini, bravo », qui répond à la pluie du début. Même volume que la pluie.">
+        <input type="checkbox" checked={s.endSound} onChange={(e) => update({ endSound: e.target.checked })} className="size-6" />
+      </Row>
+
       <h2 className="pt-2 text-sm font-semibold uppercase tracking-wide text-muted">Entraînement par dossier</h2>
       <Row label={`Points faibles : ${Math.round(s.focusRatio * 100)} %`} hint="Part des cartes tirées parmi celles que tu maîtrises mal (oubli probable, difficulté, échecs). Le reste vient de tout le dossier.">
         <input type="range" min={50} max={95} step={5} value={Math.round(s.focusRatio * 100)} onChange={(e) => update({ focusRatio: Number(e.target.value) / 100 })} className="w-32" />

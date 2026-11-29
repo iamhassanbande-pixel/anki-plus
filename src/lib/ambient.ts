@@ -173,3 +173,63 @@ export function stopAmbient() {
 }
 
 export const isAmbientWanted = () => wanted;
+
+// ---------- carillon de fin de session ----------
+
+/** Quatre notes montantes (do – mi – sol – do), avec leur départ en secondes. */
+export const CHIME = [
+  { hz: 523.25, at: 0 },
+  { hz: 659.25, at: 0.13 },
+  { hz: 783.99, at: 0.26 },
+  { hz: 1046.5, at: 0.42 },
+] as const;
+
+let chimeCtx: AudioContext | null = null;
+
+function chimeContext(): AudioContext | null {
+  if (typeof window === "undefined") return null;
+  if (chimeCtx) return chimeCtx;
+  const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!Ctor) return null;
+  try {
+    // Comme la pluie : joue même avec le commutateur silencieux de l'iPhone
+    const session = (navigator as unknown as { audioSession?: { type: string } }).audioSession;
+    if (session) session.type = "playback";
+  } catch {
+    // pas essentiel
+  }
+  try {
+    chimeCtx = new Ctor();
+  } catch {
+    return null;
+  }
+  return chimeCtx;
+}
+
+/** À appeler dans un geste de l'utilisateur : le navigateur autorise ensuite le carillon, même à la fin de la session. */
+export function primeChime() {
+  const c = chimeContext();
+  if (c && c.state !== "running") void c.resume().catch(() => {});
+}
+
+/** Court carillon de fin de session. `v` : volume réglé (0–1), le même que la pluie. */
+export function playChime(v: number) {
+  const c = chimeContext();
+  if (!c) return;
+  void c.resume().catch(() => {});
+  const peak = 0.08 + 0.12 * Math.min(1, Math.max(0, v));
+  const t0 = c.currentTime + 0.03;
+  for (const n of CHIME) {
+    const t = t0 + n.at;
+    const osc = c.createOscillator();
+    osc.type = "sine";
+    osc.frequency.value = n.hz;
+    const gain = c.createGain();
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(peak, t + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 1.1);
+    osc.connect(gain).connect(c.destination);
+    osc.start(t);
+    osc.stop(t + 1.2);
+  }
+}

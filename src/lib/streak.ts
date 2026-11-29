@@ -52,8 +52,14 @@ export async function loadActiveDays(since: Date): Promise<Set<string>> {
   return days;
 }
 
-/** Début du lendemain (ms). */
+/** Dernière milliseconde de demain (ms). */
 export const endOfTomorrow = (now: Date) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + 2).getTime() - 1;
 
 /** Nombre de jours entiers depuis `ms`, arrondi à l'inférieur. */
 export const daysSince = (ms: number, now = Date.now()) => Math.floor((now - ms) / DAY);
+
+/** Séries qu'on fête (en jours). */
+export const STREAK_MILESTONES = [7, 14, 30, 60, 100, 200, 365] as const;
+
+/** Le palier atteint exactement par cette série, sinon null. */
+export const milestoneFor = (streak: number): number | null => (STREAK_MILESTONES as readonly number[]).includes(streak) ? streak : null;

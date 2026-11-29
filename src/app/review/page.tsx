@@ -9,11 +9,13 @@ import { GRADES, previewIntervals, reviewCard, startOfDay, State, undoReview } f
 import { isLeech, isStruggling, medianCardMs, pickDaily, pickFocus, planStats, subjectOf, type Cand, type DailyState, type FocusState } from "@/lib/session";
 import { effectiveExams, examActive, examUrgency } from "@/lib/exams";
 import { effectiveRetention } from "@/lib/retention";
-import { loadDaily, loadSettings, saveDaily, type Settings } from "@/lib/settings";
+import { dateKey, loadDaily, loadSettings, saveDaily, type Settings } from "@/lib/settings";
+import { currentStreak, loadActiveDays, milestoneFor, weekProgress } from "@/lib/streak";
 import { directionGrade, SWIPE_LABEL, swipeState, type SwipeState } from "@/lib/gestures";
 import { haptic } from "@/lib/haptics";
-import { primeAmbient, resumeAmbient, setAmbientVolume, startAmbient, stopAmbient } from "@/lib/ambient";
+import { playChime, primeAmbient, primeChime, resumeAmbient, setAmbientVolume, startAmbient, stopAmbient } from "@/lib/ambient";
 import { MathText } from "@/components/MathText";
+import { Celebration } from "@/components/Celebration";
 
 const EXTRA_MS = 5 * 60_000;
 /** Débordement toléré avant de considérer que la page défile (zone sûre en haut des iPhone à encoche, etc.). */
@@ -42,6 +44,18 @@ interface Last {
 }
 
 type Phase = "loading" | "already" | "running" | "checkpoint" | "done";
+
+/** Vrai si ce message de félicitations a déjà été montré aujourd'hui (sinon le marque comme montré). */
+function seenToday(kind: string): boolean {
+  try {
+    const key = `celebrated:${dateKey()}:${kind}`;
+    if (localStorage.getItem(key)) return true;
+    localStorage.setItem(key, "1");
+    return false;
+  } catch {
+    return false;
+  }
+}
 
 const norm = (s: string) => s.replace(/[$\s]/g, "").toLowerCase();
 const clock = (ms: number) => {
@@ -88,6 +102,7 @@ function ReviewInner() {
   const [notice, setNotice] = useState("");
   const [reload, setReload] = useState(0);
   const [muted, setMuted] = useState(false);
+  const [celebrate, setCelebrate] = useState<{ streak: number; milestone: number | null; goalReached: boolean } | null>(null);
 
   const { budgetMs } = cfg;
   const doneCount = stats.done;
@@ -266,6 +281,35 @@ function ReviewInner() {
     };
   }, [soundOn]);
 
+  // Le carillon de fin ne peut jouer que si le navigateur l'a autorisé : on le prépare au premier appui de la session.
+  useEffect(() => {
+    const unlock = () => primeChime();
+    window.addEventListener("pointerdown", unlock, { once: true });
+    return () => window.removeEventListener("pointerdown", unlock);
+  }, []);
+
+  // ----- fin de la session du jour : carillon, série, paliers, objectif de la semaine -----
+  useEffect(() => {
+    if (phase !== "done" || mode !== "daily" || stats.done === 0) return;
+    let cancelled = false;
+    (async () => {
+      const now = new Date();
+      const days = await loadActiveDays(new Date(startOfDay(now).getTime() - 400 * 86_400_000));
+      if (cancelled) return;
+      const settings = engine.current?.settings;
+      const streak = currentStreak(days, now);
+      const milestone = milestoneFor(streak);
+      // « === » : on fête le jour où l'objectif est atteint, pas tous les jours suivants de la semaine
+      const reachedGoal = weekProgress(days, now).active === (settings?.weeklyGoalDays ?? 5);
+      setCelebrate({ streak, milestone: milestone && !seenToday("milestone") ? milestone : null, goalReached: reachedGoal && !seenToday("goal") });
+      if (settings?.endSound ?? true) playChime(settings?.ambientVolume ?? 0.4);
+      haptic("good", settings?.haptics ?? true);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [phase, mode, stats.done]);
+
   const reveal = useCallback(() => {
     if (item) setIntervals(previewIntervals(item.card, new Date(), cfg.retentionByDeck.get(item.card.deckId) ?? cfg.retention));
     haptic("tap", cfg.haptics);
@@ -434,7 +478,7 @@ function ReviewInner() {
     const rate = s.done ? Math.round((s.correct / s.done) * 100) : 0;
     return (
       <div className="pt-20 text-center">
-        <p className="text-5xl">{phase === "done" ? "🎉" : "💪"}</p>
+        <p className={`text-5xl ${phase === "done" ? "pop-in" : ""}`}>{phase === "done" ? "🎉" : "💪"}</p>
         <h1 className="mt-4 text-2xl font-bold">
           {phase === "checkpoint" ? `${s.done} cartes déjà !` : s.done > 0 ? (mini ? "Mini-session faite" : "Session terminée") : mode === "daily" ? "Rien à réviser" : "Aucune carte ici"}
         </h1>
@@ -444,6 +488,14 @@ function ReviewInner() {
             {s.done} carte{s.done > 1 ? "s" : ""} · {rate} % de réussite{s.newLearned ? ` · ${s.newLearned} nouvelle${s.newLearned > 1 ? "s" : ""}` : ""}
             {mode === "daily" ? ` · ${clock(spentMs - cfg.startSpentMs)}` : ""}
           </p>
+        )}
+        {phase === "done" && mode === "daily" && celebrate && s.done > 0 && (
+          <div className="mt-3 space-y-1">
+            <p className="pop-in text-lg font-semibold">🔥 {celebrate.streak} jour{celebrate.streak > 1 ? "s" : ""} de suite</p>
+            {celebrate.milestone && <p className="pop-in text-base font-semibold text-amber-600">🏆 Palier atteint : {celebrate.milestone} jours !</p>}
+            {celebrate.goalReached && <p className="pop-in text-base font-semibold text-green-600">✅ Objectif de la semaine atteint</p>}
+            <Celebration count={celebrate.milestone ? 40 : 16} />
+          </div>
         )}
         {s.overconfident > 0 && <p className="mt-1 text-sm text-orange-600">Confiance trompeuse : {s.overconfident} fois « Je sais » suivi d’un oubli. Ce sont tes vraies lacunes.</p>}
         {mode === "daily" && left > 0 && <p className="mt-1 text-sm text-muted">{left} carte{left > 1 ? "s" : ""} encore due{left > 1 ? "s" : ""} : les plus fragiles ont été faites en premier, le reste t’attend demain.</p>}
