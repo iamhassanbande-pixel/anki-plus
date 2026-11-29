@@ -10,9 +10,10 @@ import { buildTree, visibleRows } from "@/lib/folders";
 import { addCard, emptyHealth, type Health } from "@/lib/health";
 import { makePlanCounter, medianCardMs, planFromCounts } from "@/lib/session";
 import { loadDaily, loadSettings } from "@/lib/settings";
+import { currentStreak, endOfTomorrow, loadActiveDays, weekGoalGap, weekProgress } from "@/lib/streak";
 import { BackupBanner } from "@/components/BackupBanner";
 import { FolderActions } from "@/components/FolderActions";
-import { SyncBadge } from "@/components/SyncBadge";
+import { SyncBadge, SyncStaleBanner } from "@/components/SyncBadge";
 import { primeAmbient } from "@/lib/ambient";
 import { State, startOfDay } from "@/lib/scheduler";
 
@@ -65,11 +66,14 @@ export default function Home() {
     const counter = makePlanCounter(now, { examAt: new Map([...exams].map(([id, e]) => [id, e.at])), retention: settings.retention });
     const health = new Map<string, Health>();
     const dueByNote = new Map<string, number>();
+    const tomorrowEnd = endOfTomorrow(now);
+    let dueTomorrow = 0; // cartes qui seront dues demain si rien n'est révisé aujourd'hui
     await db.cards.each((c) => {
       let h = health.get(c.deckId);
       if (!h) health.set(c.deckId, (h = emptyHealth()));
       addCard(h, c, now, settings.retention);
       counter.add(c);
+      if (!c.suspended && c.fsrs.state !== State.New && c.due.getTime() <= tomorrowEnd) dueTomorrow++;
       if (!c.suspended && c.fsrs.state !== State.New && c.due.getTime() <= now.getTime()) dueByNote.set(c.noteId, (dueByNote.get(c.noteId) ?? 0) + 1);
     });
 
@@ -83,13 +87,25 @@ export default function Home() {
     const recent = await db.reviews.orderBy("reviewedAt").reverse().limit(200).toArray();
     const budgetMs = settings.dailyMinutes * 60_000 + daily.extraMs;
     const remainingMs = Math.max(0, budgetMs - daily.spentMs);
+    const avgMs = medianCardMs(recent.map((r) => r.durationMs));
     const plan = planFromCounts(counter.counts, {
       newDoneToday: reviewsToday.filter((r) => r.state === State.New).length,
       newPerDay: settings.newPerDay,
       remainingMs,
-      avgMs: medianCardMs(recent.map((r) => r.durationMs)),
+      avgMs,
     });
+
+    // Régularité : série, semaine en cours, coût d'un jour sauté.
+    const activeDays = await loadActiveDays(new Date(startOfDay(now).getTime() - 400 * 86_400_000));
+    const week = weekProgress(activeDays, now);
     return {
+      streak: currentStreak(activeDays, now),
+      week,
+      weekGap: weekGoalGap(settings.weeklyGoalDays, week),
+      weeklyGoal: settings.weeklyGoalDays,
+      miniMinutes: settings.miniMinutes,
+      dueTomorrow,
+      avgMs,
       decks,
       health,
       plan,
@@ -130,6 +146,9 @@ export default function Home() {
   const { plan } = data;
   const finished = data.remainingMs === 0;
   const workLeft = plan.dueReviews + plan.dueLearning + plan.newToday;
+  const startedToday = data.doneToday > 0;
+  const noWork = !finished && workLeft + plan.examExtra === 0;
+  const skipMin = Math.max(1, Math.ceil((data.dueTomorrow * data.avgMs) / 60_000));
 
   return (
     <div className="space-y-6">
@@ -142,6 +161,7 @@ export default function Home() {
       </header>
 
       <BackupBanner />
+      <SyncStaleBanner />
 
       {data.duplicates > 0 && (
         <section className="rounded-xl border border-orange-500 bg-orange-500/10 p-4 text-sm">
@@ -167,6 +187,14 @@ export default function Home() {
             </span>
           </p>
         )}
+        <div className="mt-2 space-y-0.5 text-sm">
+          <p>
+            <span className={data.streak > 0 ? "font-semibold" : "text-muted"}>🔥 {data.streak} jour{data.streak > 1 ? "s" : ""}</span>
+            <span className="text-muted"> · semaine : {data.week.active}/{data.weeklyGoal} jours{data.weekGap.missing === 0 ? " ✅" : ""}</span>
+          </p>
+          {!startedToday && data.streak > 0 && <p className="text-muted">Une seule carte suffit pour garder ta série.</p>}
+          {!startedToday && data.streak === 0 && <p className="text-muted">Une mini-session suffit pour relancer ta série.</p>}
+        </div>
         {finished ? (
           <>
             <p className="mt-2 text-4xl">✅</p>
@@ -183,6 +211,9 @@ export default function Home() {
             <p className="mt-1 text-sm text-muted">
               Il reste {minutes(data.remainingMs)} min (≈ {plan.capacity} cartes à ton rythme)
             </p>
+            {!startedToday && data.dueTomorrow > 0 && (
+              <p className="mt-1 text-sm text-muted">Si tu sautes aujourd’hui : {data.dueTomorrow} cartes dues demain (≈ {skipMin} min).</p>
+            )}
             {plan.dueReviews + plan.dueLearning > plan.capacity && (
               <p className="mt-2 text-sm text-orange-600">
                 Plus de cartes dues que de temps : les plus fragiles passent en premier{plan.newSuspended ? ", nouvelles cartes suspendues" : ""}.
@@ -193,11 +224,18 @@ export default function Home() {
         <Link
           href="/review"
           onClick={() => data.ambient && primeAmbient()}
-          aria-disabled={!finished && workLeft + plan.examExtra === 0}
-          className={`btn mt-4 inline-block bg-sky-600 px-10 ${!finished && workLeft + plan.examExtra === 0 ? "pointer-events-none opacity-40" : ""}`}
+          aria-disabled={noWork}
+          className={`btn mt-4 inline-block bg-sky-600 px-10 ${noWork ? "pointer-events-none opacity-40" : ""}`}
         >
           {finished ? "Continuer quand même" : "Commencer"}
         </Link>
+        {!finished && !startedToday && !noWork && (
+          <div className="mt-3">
+            <Link href="/review?mini=1" onClick={() => data.ambient && primeAmbient()} className="text-sm text-sky-600 underline">
+              Pas d’énergie ? Juste {data.miniMinutes} min
+            </Link>
+          </div>
+        )}
       </section>
 
       <section className="space-y-2">

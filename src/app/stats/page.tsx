@@ -8,10 +8,10 @@ import { addCard, emptyHealth, type Health } from "@/lib/health";
 import { isLeech, subjectOf } from "@/lib/session";
 import { loadSettings } from "@/lib/settings";
 import { retentionWindows, timeBySubject, weeklyReport, type ReviewPoint } from "@/lib/stats";
+import { currentStreak, dayKey } from "@/lib/streak";
 import { RetentionCard, SubjectTimeCard, WeeklyReportCard } from "@/components/StatsInsights";
 import { State } from "@/lib/scheduler";
 
-const dayKey = (d: Date) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
 const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 const addDays = (d: Date, n: number) => { const r = new Date(d); r.setDate(r.getDate() + n); return r; };
 
@@ -93,10 +93,7 @@ export default function Stats() {
   const today = new Date();
   const avgSec = t.count ? Math.round(t.ms / t.count / 1000) : 0;
 
-  let streak = 0;
-  const cursor = new Date(today);
-  if (!perDay.has(dayKey(cursor))) cursor.setDate(cursor.getDate() - 1);
-  while (perDay.has(dayKey(cursor))) { streak++; cursor.setDate(cursor.getDate() - 1); }
+  const streak = currentStreak(new Set(perDay.keys()), today);
 
   const base = startOfDay(today);
   const forecast = data.forecastCounts.map((n, i) => ({ d: addDays(base, i), n }));

@@ -48,6 +48,12 @@ export default function SettingsPage() {
       <Row label="Durée (minutes)" hint="Le chrono ne compte que le temps actif. À la fin, la carte en cours est terminée, jamais coupée.">
         <input type="number" inputMode="numeric" min={1} max={180} value={s.dailyMinutes} onChange={(e) => update({ dailyMinutes: num(e.target.value, 1, 180, DEFAULT_SETTINGS.dailyMinutes) })} className="field w-20 text-center" />
       </Row>
+      <Row label="Mini-session (minutes)" hint="Bouton « Juste quelques minutes » de l'accueil, pour les jours sans énergie : 3 minutes comptent pour ta série et pour ton objectif de la semaine.">
+        <input type="number" inputMode="numeric" min={1} max={10} value={s.miniMinutes} onChange={(e) => update({ miniMinutes: num(e.target.value, 1, 10, DEFAULT_SETTINGS.miniMinutes) })} className="field w-20 text-center" />
+      </Row>
+      <Row label="Objectif : jours par semaine" hint="Réviser 5 jours sur 7 vaut presque autant que 7 sur 7. Rater un jour n'efface pas ta semaine.">
+        <input type="number" inputMode="numeric" min={1} max={7} value={s.weeklyGoalDays} onChange={(e) => update({ weeklyGoalDays: num(e.target.value, 1, 7, DEFAULT_SETTINGS.weeklyGoalDays) })} className="field w-20 text-center" />
+      </Row>
       <Row label="Nouvelles cartes / jour" hint="Réparties entre les matières et introduites au fil de la session. Suspendues automatiquement si tu as trop de retard.">
         <input type="number" inputMode="numeric" min={0} max={200} value={s.newPerDay} onChange={(e) => update({ newPerDay: num(e.target.value, 0, 200, DEFAULT_SETTINGS.newPerDay) })} className="field w-20 text-center" />
       </Row>

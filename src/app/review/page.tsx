@@ -52,6 +52,8 @@ function ReviewInner() {
   const deck = params.get("deck") ?? "all";
   const tag = params.get("tag");
   const mode: "daily" | "focus" = params.get("mode") === "focus" || params.get("free") === "1" ? "focus" : "daily";
+  /** Mini-session : quelques minutes seulement, qui comptent quand même pour la série et la journée. */
+  const mini = mode === "daily" && params.get("mini") === "1";
 
   const engine = useRef<Engine | null>(null);
   const shownAt = useRef(0);
@@ -160,7 +162,9 @@ function ReviewInner() {
         if (s) introduced.set(s, (introduced.get(s) ?? 0) + 1);
       }
 
-      const budgetMs = settings.dailyMinutes * 60_000 + dailyT.extraMs;
+      const fullBudgetMs = settings.dailyMinutes * 60_000 + dailyT.extraMs;
+      // Mini-session : le chrono s'arrête après quelques minutes (le temps compte dans la journée).
+      const budgetMs = mini ? Math.min(fullBudgetMs, dailyT.spentMs + settings.miniMinutes * 60_000) : fullBudgetMs;
       const plan = planStats(cards, {
         exam: { examAt: new Map([...exams].map(([id, e]) => [id, e.at])), retention: settings.retention },
         now,
@@ -191,7 +195,8 @@ function ReviewInner() {
           now: Date.now(),
           endsAt: Date.now(),
           elapsedFrac: 0,
-          newQuota: plan.newToday,
+          // En mini-session, les révisions dues passent avant le neuf (sinon 3 minutes ne serviraient qu'à introduire des cartes).
+          newQuota: mini && plan.dueReviews + plan.dueLearning + plan.examExtra > 0 ? 0 : plan.newToday,
           newShown: 0,
           buried: new Set(),
           recentSubjects: [],
@@ -209,7 +214,7 @@ function ReviewInner() {
     return () => {
       cancelled = true;
     };
-  }, [deck, tag, mode, reload, advance]);
+  }, [deck, tag, mode, mini, reload, advance]);
 
   // ----- chronomètre : temps actif uniquement (onglet visible, hors pause) -----
   useEffect(() => {
@@ -411,8 +416,9 @@ function ReviewInner() {
       <div className="pt-20 text-center">
         <p className="text-5xl">{phase === "done" ? "🎉" : "💪"}</p>
         <h1 className="mt-4 text-2xl font-bold">
-          {phase === "checkpoint" ? `${s.done} cartes déjà !` : s.done > 0 ? "Session terminée" : mode === "daily" ? "Rien à réviser" : "Aucune carte ici"}
+          {phase === "checkpoint" ? `${s.done} cartes déjà !` : s.done > 0 ? (mini ? "Mini-session faite" : "Session terminée") : mode === "daily" ? "Rien à réviser" : "Aucune carte ici"}
         </h1>
+        {mini && phase === "done" && s.done > 0 && <p className="mt-1 text-sm text-muted">Ta série est sauvée : tu peux t’arrêter là.</p>}
         {s.done > 0 && (
           <p className="mt-1 text-muted">
             {s.done} carte{s.done > 1 ? "s" : ""} · {rate} % de réussite{s.newLearned ? ` · ${s.newLearned} nouvelle${s.newLearned > 1 ? "s" : ""}` : ""}
@@ -429,6 +435,7 @@ function ReviewInner() {
           ) : (
             <>
               <Link href="/" className="btn inline-block bg-sky-600 px-8">Retour</Link>
+              {mini && <Link href="/review" className="text-sm text-sky-600 underline">Continuer la session du jour</Link>}
               {mode === "daily" && <Link href="/review?mode=focus" className="text-sm text-sky-600 underline">S’entraîner sur mes points faibles</Link>}
             </>
           )}
