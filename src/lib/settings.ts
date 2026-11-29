@@ -7,6 +7,8 @@ export interface Settings {
   dailyMinutes: number;
   /** Objectif de régularité : jours à réviser par semaine (1–7). Plus souple qu'une série sans faille. */
   weeklyGoalDays: number;
+  /** Demander « Je sais / Pas sûr » avant de retourner une carte déjà vue (alimente la page Statistiques). */
+  confidence: boolean;
   /** Durée de la mini-session (« juste quelques minutes »), pour les jours sans énergie. */
   miniMinutes: number;
   /** Nouvelles cartes introduites par jour, tous dossiers confondus. */
@@ -36,6 +38,7 @@ export interface Settings {
 export const DEFAULT_SETTINGS: Settings = {
   dailyMinutes: 20,
   weeklyGoalDays: 5,
+  confidence: true,
   miniMinutes: 3,
   newPerDay: 10,
   retention: 0.9,

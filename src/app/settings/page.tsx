@@ -64,6 +64,10 @@ export default function SettingsPage() {
         <input type="range" min={80} max={97} value={Math.round(s.retention * 100)} onChange={(e) => update({ retention: Number(e.target.value) / 100 })} className="w-32" />
       </Row>
 
+      <Row label="Confiance avant la réponse" hint="Avant de retourner une carte déjà vue, dis « Je sais » ou « Pas sûr ». Les statistiques te montrent ensuite quand tu te surestimes. Une touche de plus par carte (au clavier : 1 = Je sais, 2 = Pas sûr).">
+        <input type="checkbox" checked={s.confidence} onChange={(e) => update({ confidence: e.target.checked })} className="size-6" />
+      </Row>
+
       <FsrsOptimizer settings={s} onChange={update} />
 
       <h2 className="pt-2 text-sm font-semibold uppercase tracking-wide text-muted">Révision sur téléphone</h2>

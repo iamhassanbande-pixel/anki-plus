@@ -13,6 +13,8 @@ export interface ReviewPoint {
   state?: number;
   /** Intervalle (jours) de la carte avant la réponse ; absent des anciennes entrées. */
   ivl?: number;
+  /** Confiance annoncée avant la réponse (absente des anciennes entrées). */
+  conf?: "sure" | "unsure";
   cardId: string;
 }
 
@@ -57,6 +59,27 @@ export function retentionWindows(points: ReviewPoint[], now: number, windows = [
     const learned = points.filter((p) => p.t >= since && p.state === State.Review);
     return { days, all: rateOf(learned), mature: rateOf(learned.filter((p) => (p.ivl ?? 0) >= MATURE_IVL_DAYS)) };
   });
+}
+
+export interface Calibration {
+  /** Réponses précédées de « Je sais ». */
+  sure: Rate;
+  /** Réponses précédées de « Pas sûr ». */
+  unsure: Rate;
+  /** « Je sais » suivi d'un oubli : les vraies lacunes, celles qu'on ne soupçonne pas. */
+  overconfident: number;
+}
+
+/** Confiance annoncée contre réussite réelle, sur les `days` derniers jours (cartes déjà vues seulement). */
+export function calibration(points: ReviewPoint[], now: number, days = 30): Calibration {
+  const since = startOfDayMs(now) - (days - 1) * DAY;
+  const used = points.filter((p) => p.conf && p.t >= since && p.state !== State.New);
+  const sure = used.filter((p) => p.conf === "sure");
+  return {
+    sure: rateOf(sure),
+    unsure: rateOf(used.filter((p) => p.conf === "unsure")),
+    overconfident: sure.filter((p) => p.rating === Rating.Again).length,
+  };
 }
 
 export interface SubjectTime {

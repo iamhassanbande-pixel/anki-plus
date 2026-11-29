@@ -7,9 +7,9 @@ import { db } from "@/lib/db";
 import { addCard, emptyHealth, type Health } from "@/lib/health";
 import { isLeech, subjectOf } from "@/lib/session";
 import { loadSettings } from "@/lib/settings";
-import { retentionWindows, timeBySubject, weeklyReport, type ReviewPoint } from "@/lib/stats";
+import { calibration, retentionWindows, timeBySubject, weeklyReport, type ReviewPoint } from "@/lib/stats";
 import { currentStreak, dayKey } from "@/lib/streak";
-import { RetentionCard, SubjectTimeCard, WeeklyReportCard } from "@/components/StatsInsights";
+import { ConfidenceCard, RetentionCard, SubjectTimeCard, WeeklyReportCard } from "@/components/StatsInsights";
 import { State } from "@/lib/scheduler";
 
 const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
@@ -38,7 +38,7 @@ export default function Stats() {
     await db.reviews.where("reviewedAt").aboveOrEqual(addDays(base, -HISTORY_DAYS)).each((r) => {
       const k = dayKey(r.reviewedAt);
       perDay.set(k, (perDay.get(k) ?? 0) + 1);
-      if (r.reviewedAt.getTime() >= detailSince) points.push({ t: r.reviewedAt.getTime(), rating: r.rating, ms: r.durationMs, state: r.state, ivl: r.ivl, cardId: r.cardId });
+      if (r.reviewedAt.getTime() >= detailSince) points.push({ t: r.reviewedAt.getTime(), rating: r.rating, ms: r.durationMs, state: r.state, ivl: r.ivl, conf: r.conf, cardId: r.cardId });
       if (k === todayKey) {
         t.count++;
         if (r.rating !== Rating.Again) t.correct++;
@@ -81,6 +81,7 @@ export default function Stats() {
     return {
       decks, perDay, t, forecastCounts, comp, health, total, leeches, suspended,
       retention: retentionWindows(points, nowMs),
+      calibration: calibration(points, nowMs),
       targetRetention: settings.retention,
       week: weeklyReport(points, nowMs),
       timeWeek: timeBySubject(points, subjectOfCard, nowMs, 7),
@@ -139,6 +140,7 @@ export default function Stats() {
 
       <WeeklyReportCard report={data.week} />
       <RetentionCard windows={data.retention} target={data.targetRetention} />
+      <ConfidenceCard cal={data.calibration} />
       <SubjectTimeCard week={data.timeWeek} month={data.timeMonth} />
 
       {weakFolders.length > 0 && (

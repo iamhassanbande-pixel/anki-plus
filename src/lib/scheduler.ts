@@ -1,5 +1,5 @@
 import { fsrs, generatorParameters, Rating, State, type FSRS, type Grade } from "ts-fsrs";
-import { db, type CardRec } from "./db";
+import { db, type CardRec, type Confidence } from "./db";
 import { getFsrsWeights, weightsKey } from "./fsrs-weights";
 import { newId } from "./id";
 import { DEFAULT_SETTINGS } from "./settings";
@@ -103,6 +103,7 @@ export async function reviewCard(
   grade: Grade,
   durationMs: number,
   retention = DEFAULT_SETTINGS.retention,
+  confidence?: Confidence,
 ): Promise<{ card: CardRec; reviewId: string }> {
   const now = new Date();
   const { card: next } = scheduler(retention).next(card.fsrs, now, grade);
@@ -115,7 +116,7 @@ export async function reviewCard(
     // Seuls les champs de planification sont écrits : un déplacement ou une synchro survenus pendant la session ne sont pas écrasés.
     await db.cards.update(card.id, { fsrs: next, due: next.due, lastRating: grade });
     const id = newId();
-    await db.reviews.add({ id, cardId: card.id, rating: grade, reviewedAt: now, durationMs, state: card.fsrs.state, ivl: card.fsrs.scheduled_days });
+    await db.reviews.add({ id, cardId: card.id, rating: grade, reviewedAt: now, durationMs, state: card.fsrs.state, ivl: card.fsrs.scheduled_days, ...(confidence ? { conf: confidence } : {}) });
     return id;
   });
   return { card: updated, reviewId };
