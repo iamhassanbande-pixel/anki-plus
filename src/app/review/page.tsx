@@ -6,7 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { Rating, type Grade } from "ts-fsrs";
 import { db, deckFamily, SEP, setNoteSuspended, type CardRec } from "@/lib/db";
 import { GRADES, previewIntervals, reviewCard, startOfDay, State, undoReview } from "@/lib/scheduler";
-import { isLeech, medianCardMs, pickDaily, pickFocus, planStats, subjectOf, type Cand, type DailyState, type FocusState } from "@/lib/session";
+import { isLeech, isStruggling, medianCardMs, pickDaily, pickFocus, planStats, subjectOf, type Cand, type DailyState, type FocusState } from "@/lib/session";
 import { effectiveExams, examActive, examUrgency } from "@/lib/exams";
 import { effectiveRetention } from "@/lib/retention";
 import { loadDaily, loadSettings, saveDaily, type Settings } from "@/lib/settings";
@@ -546,8 +546,18 @@ function ReviewInner() {
                 <span>🩸 Carte rebelle : {card.fsrs.lapses} oublis. Reformule-la ou mets-la de côté.</span>
                 <span className="flex shrink-0 gap-3">
                   <Link href={`/edit?id=${note.id}`} className="font-medium underline">Modifier</Link>
+                  <Link href={`/add?from=${note.id}`} className="font-medium underline">Couper en deux</Link>
                   <button onClick={suspendCurrent} disabled={busy} className="font-medium underline">Suspendre</button>
                 </span>
+              </div>
+            )}
+            {revealed && isStruggling(card) && (
+              <div className="rounded-xl border border-orange-500/60 bg-orange-500/10 px-3 py-2 text-sm text-orange-700 dark:text-orange-300">
+                <p>⚠️ Ratée {card.fsrs.lapses} fois. Une carte qu’on rate souvent est souvent trop chargée : une seule idée par carte.</p>
+                <p className="mt-1 flex gap-4">
+                  <Link href={`/edit?id=${note.id}`} className="font-medium underline">Reformuler</Link>
+                  <Link href={`/add?from=${note.id}`} className="font-medium underline">Couper en deux</Link>
+                </p>
               </div>
             )}
             <div

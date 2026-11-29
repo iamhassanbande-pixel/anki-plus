@@ -38,15 +38,16 @@ function store(key: string, value: string) {
   try { localStorage.setItem(key, value); } catch {}
 }
 
-/** Formulaire de création (sans `note`) ou de modification (avec `note`) d'une note. */
-export function NoteForm({ note, onSaved }: { note?: Note; onSaved?: () => void }) {
+/** Formulaire de création (sans `note`) ou de modification (avec `note`). `initial` pré-remplit une création (ex. couper une carte en deux). */
+export function NoteForm({ note, initial, onSaved }: { note?: Note; initial?: Pick<Note, "deckId" | "type" | "front" | "back" | "tags" | "mathematica">; onSaved?: () => void }) {
+  const base = note ?? initial;
   const decks = useLiveQuery(() => db.decks.orderBy("name").toArray(), []);
-  const [deckId, setDeckId] = useState<string | null>(() => note?.deckId ?? (readStored("lastDeck") || null));
-  const [front, setFront] = useState(note?.front ?? "");
-  const [back, setBack] = useState(note?.back ?? "");
-  const [tags, setTags] = useState(note?.tags.join(" ") ?? "");
-  const [type, setType] = useState<Exclude<NoteType, "cloze">>(note && note.type !== "cloze" ? note.type : (readStored("lastType") as "basic") || "basic");
-  const [mathematica, setMathematica] = useState(() => note?.mathematica ?? readStored("mathematica") !== "0");
+  const [deckId, setDeckId] = useState<string | null>(() => base?.deckId ?? (readStored("lastDeck") || null));
+  const [front, setFront] = useState(base?.front ?? "");
+  const [back, setBack] = useState(base?.back ?? "");
+  const [tags, setTags] = useState(base?.tags.join(" ") ?? "");
+  const [type, setType] = useState<Exclude<NoteType, "cloze">>(base && base.type !== "cloze" ? base.type : (readStored("lastType") as "basic") || "basic");
+  const [mathematica, setMathematica] = useState(() => base?.mathematica ?? readStored("mathematica") !== "0");
   const [active, setActive] = useState<"front" | "back">("front");
   const [saved, setSaved] = useState(0);
   const [error, setError] = useState("");
