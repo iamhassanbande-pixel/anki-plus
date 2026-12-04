@@ -112,8 +112,8 @@ export function clozeNumbers(text: string): number[] {
 
 // ---------- suivi des modifications (synchronisation) ----------
 
-/** Réglages locaux à l'appareil : jamais envoyés au serveur. */
-export const isSyncedSetting = (key: string) => key === "app" || key.startsWith("daily:");
+/** Seuls ces réglages sont synchronisés (réglages « app », temps du jour, échéances d'examen) ; les autres restent sur l'appareil. */
+export const isSyncedSetting = (key: string) => key === "app" || key.startsWith("daily:") || key.startsWith("exam:");
 
 type SyncTrans = Transaction & { isSync?: boolean; _notified?: boolean; _tombs?: Tombstone[] };
 
