@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { DEFAULT_SETTINGS, loadSettings, saveSettings, type Settings } from "@/lib/settings";
 import { FsrsOptimizer } from "@/components/FsrsOptimizer";
 import { AmbientTest } from "@/components/AmbientTest";
+import { VersionInfo } from "@/components/VersionInfo";
 
 function Row({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
@@ -98,6 +99,9 @@ export default function SettingsPage() {
       <Row label="Compter dans le planning" hint="Si activé, tes réponses en entraînement ajustent les prochaines dates de révision (recommandé : un échec compte vraiment).">
         <input type="checkbox" checked={s.focusUpdatesSchedule} onChange={(e) => update({ focusUpdatesSchedule: e.target.checked })} className="size-6" />
       </Row>
+
+      <h2 className="pt-2 text-sm font-semibold uppercase tracking-wide text-muted">Version de l&apos;app</h2>
+      <VersionInfo />
     </div>
   );
 }

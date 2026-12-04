@@ -19,3 +19,31 @@ export async function fetchPublishedVersion(): Promise<{ id: string } | null> {
     return null;
   }
 }
+
+export type VersionState = "dev" | "unknown" | "up-to-date" | "outdated";
+
+/** Où en est la version ouverte par rapport à celle en ligne ? `remote` : null si le réseau ne répond pas. */
+export function versionState(current: string | undefined, remote: { id: string } | null): VersionState {
+  if (!current) return "dev";
+  if (!remote) return "unknown";
+  return isNewVersion(current, remote) ? "outdated" : "up-to-date";
+}
+
+/**
+ * Remplace la copie de l'app gardée sur l'appareil par la version en ligne : retire le service worker, vide les
+ * copies hors-ligne puis recharge. Les cartes et réglages (IndexedDB, localStorage) ne sont pas touchés ; le mode
+ * hors-ligne se reconstruit tout seul au rechargement, ce qui demande du réseau.
+ */
+export async function forceRefresh(): Promise<void> {
+  try {
+    const regs = (await navigator.serviceWorker?.getRegistrations?.()) ?? [];
+    await Promise.all(regs.map((r) => r.unregister()));
+  } catch {}
+  try {
+    if (typeof caches !== "undefined") await Promise.all((await caches.keys()).map((k) => caches.delete(k)));
+  } catch {}
+  // Paramètre unique : contourne aussi le cache HTTP du navigateur pour la page elle-même.
+  const url = new URL(location.href);
+  url.searchParams.set("maj", Date.now().toString(36));
+  location.replace(url.toString());
+}
