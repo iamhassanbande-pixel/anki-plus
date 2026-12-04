@@ -168,12 +168,14 @@ export default function Stats() {
 
       <section className="surface p-4">
         <p className="mb-3 text-sm text-muted">Révisions à venir ({FORECAST_DAYS} jours)</p>
-        <div className="flex h-28 items-end gap-1">
+        <div className="flex h-32 gap-1">
           {forecast.map(({ d, n }, i) => (
-            <div key={i} className="flex flex-1 flex-col items-center gap-1">
-              <span className="text-[10px] text-muted">{n || ""}</span>
-              <div className="w-full rounded-t bg-accent" style={{ height: `${(n / maxF) * 100}%`, minHeight: n ? 4 : 2, opacity: n ? 1 : 0.2 }} />
-              <span className="text-[10px] text-muted">{d.toLocaleDateString("fr-FR", { weekday: "narrow" })}</span>
+            <div key={i} className="flex min-w-0 flex-1 flex-col items-center gap-1">
+              <span className="h-3 whitespace-nowrap text-[10px] leading-3 tabular-nums text-muted">{n >= 1000 ? `${Math.round(n / 100) / 10}k`.replace(".", ",") : n || ""}</span>
+              <div className="flex w-full flex-1 items-end">
+                <div className="w-full rounded-t bg-accent" style={{ height: `${(n / maxF) * 100}%`, minHeight: n ? 4 : 2, opacity: n ? 1 : 0.2 }} />
+              </div>
+              <span className="h-3 text-[10px] leading-3 text-muted">{d.toLocaleDateString("fr-FR", { weekday: "narrow" })}</span>
             </div>
           ))}
         </div>
