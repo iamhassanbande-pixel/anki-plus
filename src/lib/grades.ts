@@ -9,7 +9,8 @@
 
 import { db, SEP, type Deck } from "./db";
 import { newId } from "./id";
-import { daysToExam, parseExamDate } from "./exams";
+import { daysToExam, parseExamDate, startOfDayMs } from "./exams";
+import { State } from "ts-fsrs";
 
 export type ExamKind = "composition" | "final" | "other";
 
@@ -189,3 +190,77 @@ export async function loadExams(): Promise<ExamEntry[]> {
 
 export const saveExam = (e: ExamEntry) => db.settings.put({ key: EXAM_KEY_PREFIX + e.id, value: e });
 export const deleteExam = (id: string) => db.settings.delete(EXAM_KEY_PREFIX + id);
+
+// ---------- préparation ----------
+// Ce que tu as réellement fait dans le dossier (et ses sous-dossiers) avant l'épreuve. Ce sont des repères pour toi :
+// avec quelques notes, on ne peut pas conclure que « plus de révisions = meilleure note » (trop d'autres causes).
+
+/** Fenêtre observée avant l'épreuve. */
+export const PREP_DAYS = 30;
+
+export interface PrepReview {
+  t: number;
+  cardId: string;
+  rating: number;
+  ms: number;
+  state?: number;
+  probe?: boolean;
+}
+
+export interface Preparation {
+  /** Début de la fenêtre et fin (exclue), en ms. */
+  from: number;
+  to: number;
+  reviews: number;
+  /** Jours distincts où le dossier a été révisé. */
+  days: number;
+  ms: number;
+  /** Réussite sur les cartes déjà apprises (hors cartes de contrôle). */
+  success: { n: number; ok: number };
+}
+
+/** Le dossier et tous ses sous-dossiers. */
+export function subtreeIds(deckId: string, decks: Deck[]): Set<string> {
+  const root = decks.find((d) => d.id === deckId);
+  if (!root) return new Set();
+  return new Set(decks.filter((d) => d.name === root.name || d.name.startsWith(root.name + SEP)).map((d) => d.id));
+}
+
+/** Fenêtre de préparation : les 30 jours avant le jour J ; pour une épreuve à venir, les 30 derniers jours jusqu'à maintenant. */
+export function prepWindow(entry: ExamEntry, now = Date.now()): { from: number; to: number } | null {
+  const at = parseExamDate(entry.date);
+  if (at === null) return null;
+  const to = entryStatus(entry, now) === "upcoming" ? now : at;
+  return { from: startOfDayMs(to) - PREP_DAYS * 86_400_000, to };
+}
+
+export function summarizePrep(window: { from: number; to: number }, reviews: PrepReview[], cardIds: Set<string>): Preparation {
+  const days = new Set<number>();
+  const prep: Preparation = { ...window, reviews: 0, days: 0, ms: 0, success: { n: 0, ok: 0 } };
+  for (const r of reviews) {
+    if (r.t < window.from || r.t >= window.to || !cardIds.has(r.cardId)) continue;
+    prep.reviews++;
+    prep.ms += r.ms;
+    days.add(startOfDayMs(r.t));
+    if (r.state === State.Review && !r.probe) {
+      prep.success.n++;
+      if (r.rating > 1) prep.success.ok++;
+    }
+  }
+  prep.days = days.size;
+  return prep;
+}
+
+/** Préparation de chaque échéance (id → préparation), lue en une passe dans la base. */
+export async function loadPreparations(entries: ExamEntry[], decks: Deck[], now = Date.now()): Promise<Map<string, Preparation>> {
+  const out = new Map<string, Preparation>();
+  for (const e of entries) {
+    const window = prepWindow(e, now);
+    const ids = subtreeIds(e.deckId, decks);
+    if (!window || ids.size === 0) continue;
+    const cardIds = new Set((await db.cards.where("deckId").anyOf([...ids]).primaryKeys()) as string[]);
+    const rows = await db.reviews.where("reviewedAt").between(new Date(window.from), new Date(window.to), true, false).toArray();
+    out.set(e.id, summarizePrep(window, rows.map((r) => ({ t: r.reviewedAt.getTime(), cardId: r.cardId, rating: r.rating, ms: r.durationMs, state: r.state, probe: r.probe })), cardIds));
+  }
+  return out;
+}

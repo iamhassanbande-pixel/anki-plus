@@ -16,16 +16,36 @@ import {
   groupByFolder,
   KIND_ORDER,
   loadExams,
+  loadPreparations,
   on20,
+  PREP_DAYS,
   saveExam,
   validateForm,
   weightedAverage,
   type ExamEntry,
   type ExamForm,
   type ExamKind,
+  type Preparation,
 } from "@/lib/grades";
+import { formatDuration } from "@/lib/stats";
 
 const emptyForm = (deckId: string): ExamForm => ({ deckId, label: "", kind: "composition", date: toExamDate(Date.now()), coef: "1", outOf: String(DEFAULT_OUT_OF), score: "" });
+
+/** En dessous, aucune tendance entre préparation et notes n'est lisible : on le dit. */
+const MIN_GRADED_FOR_PATTERN = 10;
+
+function PrepLine({ prep, upcoming }: { prep?: Preparation; upcoming: boolean }) {
+  if (!prep) return null;
+  const when = upcoming ? `Ces ${PREP_DAYS} derniers jours` : `${PREP_DAYS} jours avant`;
+  if (prep.reviews === 0) return <p className="text-footnote text-warn">{when} : aucune révision dans ce dossier.</p>;
+  const rate = prep.success.n >= 10 ? ` · ${Math.round((prep.success.ok / prep.success.n) * 100)} % de réussite` : "";
+  return (
+    <p className="text-footnote text-muted tabular-nums">
+      {when} : {prep.reviews} révision{prep.reviews > 1 ? "s" : ""} sur {prep.days} jour{prep.days > 1 ? "s" : ""} · {formatDuration(prep.ms)}
+      {rate}
+    </p>
+  );
+}
 
 const dateLabel = (date: string) => {
   const at = parseExamDate(date);
@@ -33,14 +53,17 @@ const dateLabel = (date: string) => {
 };
 
 export default function ExamsPage() {
-  const decks = useLiveQuery(() => db.decks.orderBy("name").toArray(), []);
-  const entries = useLiveQuery(loadExams, []);
+  // Une seule lecture pour tout (dossiers, échéances, préparation) : rien n'apparaît après coup.
+  const data = useLiveQuery(async () => {
+    const [decks, entries] = await Promise.all([db.decks.orderBy("name").toArray(), loadExams()]);
+    return { decks, entries, preps: await loadPreparations(entries, decks) };
+  }, []);
   // `null` : formulaire fermé ; `id` vide : nouvelle échéance.
   const [editing, setEditing] = useState<{ id: string; form: ExamForm } | null>(null);
   const [error, setError] = useState("");
 
-  // Tout est lu en local : on attend les deux lectures pour ne rien faire apparaître après coup.
-  if (decks === undefined || entries === undefined) return <p className="pt-10 text-center text-muted">Chargement…</p>;
+  if (data === undefined) return <p className="pt-10 text-center text-muted">Chargement…</p>;
+  const { decks, entries, preps } = data;
 
   const nameOf = new Map(decks.map((d) => [d.id, d.name]));
   const groups = groupByFolder(entries, decks);
@@ -168,6 +191,12 @@ export default function ExamsPage() {
         </p>
       )}
 
+      {gradedCount > 0 && gradedCount < MIN_GRADED_FOR_PATTERN && (
+        <p className="px-1 text-footnote text-muted">
+          Avec {gradedCount} note{gradedCount > 1 ? "s" : ""}, rapprocher la préparation des résultats ne prouve rien : une note dépend de la difficulté de l’épreuve, de ta forme, de ce qui était au programme. Ces lignes sont des repères, pas des preuves.
+        </p>
+      )}
+
       {groups.map((g) => (
         <section key={g.folder ?? "supprimé"} className="space-y-2">
           <div className="flex items-baseline justify-between gap-3 px-1">
@@ -191,6 +220,7 @@ export default function ExamsPage() {
                         {e.label && `${EXAM_KIND_LABEL[e.kind]} · `}
                         {dateLabel(e.date)} · coef {formatNumber(e.coef)}
                       </p>
+                      <PrepLine prep={preps.get(e.id)} upcoming={status === "upcoming"} />
                     </div>
                     <div className="shrink-0 text-right tabular-nums">
                       {status === "graded" ? (

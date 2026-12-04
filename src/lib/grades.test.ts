@@ -125,3 +125,60 @@ describe("stockage", () => {
     expect(await other.settings.where("key").startsWith("exam:").count()).toBe(0);
   });
 });
+
+import { Rating, State } from "ts-fsrs";
+import { loadPreparations, prepWindow, PREP_DAYS, subtreeIds, summarizePrep } from "./grades";
+
+describe("préparation avant une épreuve", () => {
+  const decks = [deck("m", "Maths"), deck("ma", "Maths::Analyse"), deck("mb", "Mathématiques appliquées"), deck("e", "Anglais")];
+  const DAY = 86_400_000;
+  const exam = entry("x", "m", { date: day(-1), score: 12 });
+  const win = prepWindow(exam, NOW)!;
+  const rev = (daysBefore: number, cardId: string, extra: Partial<Parameters<typeof summarizePrep>[1][number]> = {}) =>
+    ({ t: win.to - daysBefore * DAY + 3_600_000, cardId, rating: Rating.Good, ms: 10_000, state: State.Review, ...extra });
+
+  it("le dossier et ses sous-dossiers, sans les dossiers de nom voisin", () => {
+    expect([...subtreeIds("m", decks)].sort()).toEqual(["m", "ma"]);
+    expect([...subtreeIds("inconnu", decks)]).toEqual([]);
+  });
+
+  it("fenêtre : 30 jours avant le jour J ; pour une épreuve à venir, 30 jours jusqu'à maintenant", () => {
+    expect(win.to - win.from).toBeGreaterThanOrEqual(PREP_DAYS * DAY - DAY);
+    const future = prepWindow(entry("y", "m", { date: day(10) }), NOW)!;
+    expect(future.to).toBe(NOW);
+    expect(prepWindow(entry("z", "m", { date: "nimporte" }), NOW)).toBeNull();
+  });
+
+  it("compte révisions, jours actifs, minutes et réussite ; ignore l'extérieur de la fenêtre, d'autres dossiers et les cartes de contrôle", () => {
+    const cards = new Set(["c1", "c2"]);
+    const prep = summarizePrep(win, [
+      rev(3, "c1"), rev(3, "c2", { rating: Rating.Again }), rev(10, "c1"), rev(29, "c1"),
+      rev(5, "c1", { state: State.Learning }), // compté, mais pas dans la réussite
+      rev(6, "c1", { probe: true }), // compté dans l'activité, pas dans la réussite
+      rev(40, "c1"), // trop tôt
+      { ...rev(0, "c1"), t: win.to + 1000 }, // le jour J lui-même : exclu
+      rev(3, "autre"), // autre dossier
+    ], cards);
+    expect(prep.reviews).toBe(6);
+    expect(prep.days).toBe(5);
+    expect(prep.ms).toBe(60_000);
+    expect(prep.success).toEqual({ n: 4, ok: 3 });
+  });
+
+  it("lecture dans la base : seules les cartes du dossier et de ses sous-dossiers comptent", async () => {
+    await db.decks.clear(); await db.cards.clear(); await db.reviews.clear();
+    await db.decks.bulkAdd(decks);
+    const base = { noteId: "n", ord: 0, createdAt: new Date(), due: new Date(), fsrs: {} as never };
+    await db.cards.bulkAdd([{ ...base, id: "k1", deckId: "ma" }, { ...base, id: "k2", deckId: "e" }]);
+    const t = (n: number) => new Date(win.to - n * DAY + 3_600_000);
+    await db.reviews.bulkAdd([
+      { id: "r1", cardId: "k1", rating: Rating.Good, reviewedAt: t(2), durationMs: 5000, state: State.Review },
+      { id: "r2", cardId: "k2", rating: Rating.Good, reviewedAt: t(2), durationMs: 5000, state: State.Review },
+    ]);
+    const preps = await loadPreparations([exam, entry("q", "e", { date: day(-1), score: 10 })], decks, NOW);
+    expect(preps.get("x")?.reviews).toBe(1);
+    expect(preps.get("q")?.reviews).toBe(1);
+    expect(preps.get("absent")).toBeUndefined();
+    expect((await loadPreparations([entry("s", "disparu", { date: day(-1), score: 5 })], decks, NOW)).size).toBe(0);
+  });
+});
