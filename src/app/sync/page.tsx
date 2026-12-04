@@ -68,7 +68,7 @@ export default function SyncPage() {
     <div className="space-y-4">
       <div className="flex items-center justify-between pt-2">
         <h1 className="text-title font-bold">Synchronisation</h1>
-        <Link href="/" className="text-muted">Fermer</Link>
+        <Link href="/" className="-mr-2 inline-flex min-h-11 items-center px-2 text-muted">Fermer</Link>
       </div>
       <p className="text-sm text-muted">
         Tes cartes restent sur chaque appareil (l’app marche sans réseau) ; la synchro envoie et reçoit les changements pour retrouver la même chose sur le PC et l’iPhone.

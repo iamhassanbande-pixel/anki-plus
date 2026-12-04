@@ -353,7 +353,7 @@ export default function Home() {
           <h2 className="text-headline font-semibold">Par tag</h2>
           <div className="flex flex-wrap gap-2">
             {data.tags.map(([t, n]) => (
-              <Link key={t} href={`/review?mode=focus&tag=${encodeURIComponent(t)}`} className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-border bg-card px-3.5 text-sm">
+              <Link key={t} href={`/review?mode=focus&tag=${encodeURIComponent(t)}`} className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-border bg-card px-3.5 text-sm">
                 #{t} <span className={`tabular-nums ${n ? "font-semibold text-accent" : "text-muted"}`}>{n}</span>
               </Link>
             ))}

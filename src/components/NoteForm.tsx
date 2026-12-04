@@ -127,7 +127,7 @@ export function NoteForm({ note, initial, onSaved }: { note?: Note; initial?: Pi
             key={t.type}
             type="button"
             onClick={() => setType(t.type)}
-            className={`flex-1 rounded-lg border px-2 py-2 text-sm ${effective === t.type ? "border-accent bg-accent text-on-solid" : "border-border bg-card"}`}
+            className={`min-h-11 flex-1 rounded-lg border px-2 text-sm ${effective === t.type ? "border-accent bg-accent text-on-solid" : "border-border bg-card"}`}
           >
             {t.label}
           </button>
@@ -135,12 +135,12 @@ export function NoteForm({ note, initial, onSaved }: { note?: Note; initial?: Pi
       </div>
       {isCloze && <p className="text-sm text-accent">Trous détectés : {clozeNumbers(front).length} carte(s) seront générées (c{clozeNumbers(front).join(", c")}).</p>}
 
-      <label className="flex items-center gap-2 text-sm">
+      <label className="flex min-h-11 items-center gap-2.5 text-sm">
         <input
           type="checkbox"
           checked={mathematica}
           onChange={(e) => { setMathematica(e.target.checked); store("mathematica", e.target.checked ? "1" : "0"); }}
-          className="size-4"
+          className="size-5"
         />
         Formules en syntaxe Mathematica (sinon LaTeX)
       </label>

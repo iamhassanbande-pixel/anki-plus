@@ -81,7 +81,7 @@ function ImportInner() {
     <div className="space-y-5">
       <div className="flex items-center justify-between pt-2">
         <h1 className="text-title font-bold">Importer des cartes</h1>
-        <Link href="/bulk" className="text-sm text-accent">Coller du texte →</Link>
+        <Link href="/bulk" className="inline-flex min-h-11 items-center text-sm text-accent">Coller du texte →</Link>
       </div>
 
       {message && <p className="rounded-xl bg-ok/10 p-3 text-sm text-ok">{message}</p>}
@@ -126,7 +126,7 @@ function ImportInner() {
           </table>
         </div>
         <p className="text-xs text-muted">Les formules s’écrivent entre <code>$ $</code>. La colonne 3 (tags) est facultative.</p>
-        <button type="button" onClick={() => downloadTemplate(type)} className="text-sm text-accent underline">Télécharger ce modèle Excel</button>
+        <button type="button" onClick={() => downloadTemplate(type)} className="min-h-11 text-sm text-accent underline">Télécharger ce modèle Excel</button>
       </section>
 
       <section className="space-y-3 surface p-4">

@@ -104,7 +104,7 @@ export default function Browse() {
     <div className={`space-y-3 ${selecting ? "pb-40" : ""}`}>
       <div className="flex items-center justify-between pt-2">
         <h1 className="text-title font-bold">Cartes</h1>
-        <button onClick={() => (selecting ? leaveSelection() : setSelecting(true))} className={`min-h-10 rounded-xl px-3.5 text-sm font-medium ${selecting ? "bg-accent text-on-solid" : "border border-border bg-card"}`}>
+        <button onClick={() => (selecting ? leaveSelection() : setSelecting(true))} className={`min-h-11 rounded-xl px-3.5 text-sm font-medium ${selecting ? "bg-accent text-on-solid" : "border border-border bg-card"}`}>
           {selecting ? "Terminé" : "Sélectionner"}
         </button>
       </div>
@@ -116,7 +116,7 @@ export default function Browse() {
       </select>
       <div className="flex gap-2">
         {chips.map((c) => (
-          <button key={c.id} onClick={() => { setFlag(c.id); setLimit(PAGE); }} className={`inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3.5 text-sm ${flag === c.id ? "border-accent bg-accent text-on-solid" : "border-border bg-card"}`}>
+          <button key={c.id} onClick={() => { setFlag(c.id); setLimit(PAGE); }} className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3.5 text-sm ${flag === c.id ? "border-accent bg-accent text-on-solid" : "border-border bg-card"}`}>
             {c.icon && <Icon name={c.icon} size={14} />}{c.label}
           </button>
         ))}
@@ -150,18 +150,18 @@ export default function Browse() {
                   {f.leech && <span className="inline-flex items-center gap-1 rounded bg-bad/15 px-1.5 py-0.5 text-bad"><Icon name="alert" size={12} />rebelle</span>}
                   {f.suspended && <span className="inline-flex items-center gap-1 rounded bg-raised px-1.5 py-0.5"><Icon name="pause" size={12} />suspendue</span>}
                   <span>{deckName.get(n.deckId)?.replaceAll(SEP, " › ")}</span>
-                  {n.tags.map((t) => <button key={t} onClick={(e) => { e.stopPropagation(); setQ(`#${t}`); }} className="text-accent">#{t}</button>)}
+                  {n.tags.map((t) => <button key={t} onClick={(e) => { e.stopPropagation(); setQ(`#${t}`); }} className="-my-1 py-1 text-accent">#{t}</button>)}
                 </div>
               </div>
             </div>
             {!selecting && (
               <>
                 <div className="mt-2 flex flex-wrap gap-1 border-t border-border pt-2 text-sm">
-                  <Link href={`/edit?id=${n.id}`} className="inline-flex min-h-10 items-center rounded-lg px-2.5 text-accent">Modifier</Link>
-                  <button onClick={() => setNoteSuspended(n.id, !f.suspended)} className="inline-flex min-h-10 items-center rounded-lg px-2.5 text-accent">{f.suspended ? "Réactiver" : "Suspendre"}</button>
-                  <button onClick={() => duplicateNote(n.id)} className="inline-flex min-h-10 items-center rounded-lg px-2.5 text-accent">Dupliquer</button>
-                  <button onClick={() => setMoving(moving === n.id ? null : n.id)} className="inline-flex min-h-10 items-center rounded-lg px-2.5 text-accent">Déplacer</button>
-                  <button onClick={() => confirm("Supprimer cette carte ?") && deleteNote(n.id)} className="inline-flex min-h-10 items-center rounded-lg px-2.5 ml-auto text-bad">Supprimer</button>
+                  <Link href={`/edit?id=${n.id}`} className="inline-flex min-h-11 items-center rounded-lg px-2.5 text-accent">Modifier</Link>
+                  <button onClick={() => setNoteSuspended(n.id, !f.suspended)} className="inline-flex min-h-11 items-center rounded-lg px-2.5 text-accent">{f.suspended ? "Réactiver" : "Suspendre"}</button>
+                  <button onClick={() => duplicateNote(n.id)} className="inline-flex min-h-11 items-center rounded-lg px-2.5 text-accent">Dupliquer</button>
+                  <button onClick={() => setMoving(moving === n.id ? null : n.id)} className="inline-flex min-h-11 items-center rounded-lg px-2.5 text-accent">Déplacer</button>
+                  <button onClick={() => confirm("Supprimer cette carte ?") && deleteNote(n.id)} className="inline-flex min-h-11 items-center rounded-lg px-2.5 ml-auto text-bad">Supprimer</button>
                 </div>
                 {moving === n.id && (
                   <select

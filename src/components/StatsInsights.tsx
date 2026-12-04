@@ -84,7 +84,7 @@ export function SubjectTimeCard({ week, month }: { week: SubjectTime[]; month: S
         <p className="text-sm text-muted">Temps par matière</p>
         <div className="flex gap-1 text-xs">
           {([7, 30] as const).map((d) => (
-            <button key={d} onClick={() => setDays(d)} className={`rounded-full border px-2.5 py-1 ${days === d ? "border-accent bg-accent text-on-solid" : "border-border"}`}>{d} j</button>
+            <button key={d} onClick={() => setDays(d)} className={`min-h-11 min-w-11 rounded-full border px-3.5 ${days === d ? "border-accent bg-accent text-on-solid" : "border-border"}`}>{d} j</button>
           ))}
         </div>
       </div>

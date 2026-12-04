@@ -104,7 +104,7 @@ export function FolderActions({ node, paths, retention, onExpand, onClose }: { n
             Chance de te souvenir d’une carte de ce dossier le jour où elle revient. 95 % pour une matière à enjeu (plus de révisions), 85 % pour le reste (moins). Les sous-dossiers en héritent.
           </p>
           <div className="flex items-center gap-3">
-            <input type="range" min={RETENTION_MIN * 100} max={RETENTION_MAX * 100} value={ret} onChange={(e) => setRet(Number(e.target.value))} className="flex-1" />
+            <input type="range" min={RETENTION_MIN * 100} max={RETENTION_MAX * 100} value={ret} onChange={(e) => setRet(Number(e.target.value))} className="h-11 flex-1" />
             <span className="w-12 text-right font-semibold">{ret} %</span>
           </div>
           <div className="flex items-center justify-between">

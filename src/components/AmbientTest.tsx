@@ -34,7 +34,7 @@ export function AmbientTest({ volume, onVolume }: { volume: number; onVolume: (v
             onVolume(v);
             setAmbientVolume(v);
           }}
-          className="min-w-0 flex-1"
+          className="h-11 min-w-0 flex-1"
         />
       </label>
     </div>
