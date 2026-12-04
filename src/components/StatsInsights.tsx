@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { wilson } from "@/lib/metrics";
 import { deltaPercent, formatDuration, type Calibration, type RetentionWindow, type SubjectTime, type WeeklyReport } from "@/lib/stats";
 
 const pct = (r: number | null) => (r === null ? "—" : `${Math.round(r * 100)} %`);
@@ -53,6 +54,7 @@ function verdict(rate: number | null, n: number, target: number): { text: string
 export function RetentionCard({ windows, target }: { windows: RetentionWindow[]; target: number }) {
   const w30 = windows.find((w) => w.days === 30) ?? windows[0];
   const v = verdict(w30.all.rate, w30.all.n, target);
+  const ci = w30.all.rate === null ? null : wilson(Math.round(w30.all.rate * w30.all.n), w30.all.n);
   const tone = (rate: number | null, n: number) => (rate === null || n < 10 ? "" : rate >= target - 0.03 ? "text-ok" : rate >= target - 0.08 ? "text-warn" : "text-bad");
   return (
     <section className="surface p-4">
@@ -67,6 +69,7 @@ export function RetentionCard({ windows, target }: { windows: RetentionWindow[];
         ))}
       </div>
       <p className={`mt-3 text-sm ${v.cls}`}>{v.text}</p>
+      {ci && <p className="mt-1 text-xs text-muted tabular-nums">Sur 30 jours, l’incertitude est de ± {Math.round(((ci.hi - ci.lo) / 2) * 100)} points : la vraie valeur est entre {pct(ci.lo)} et {pct(ci.hi)} (95 % de confiance).</p>}
       <p className="mt-1 text-xs text-muted">« Anciennes » : cartes dont l’intervalle dépasse 21 jours (comptées depuis cette version de l’app).</p>
     </section>
   );

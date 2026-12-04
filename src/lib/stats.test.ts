@@ -95,3 +95,11 @@ describe("utilitaires", () => {
     expect(formatDuration(DAY / 24)).toBe("1 h 00");
   });
 });
+
+describe("cartes de contrôle", () => {
+  it("sont exclues de la rétention réelle (tirées hors planning, elles la gonfleraient)", () => {
+    const points = [pt(0, Rating.Again), pt(0, Rating.Good), pt(1, Rating.Good, { probe: true }), pt(1, Rating.Good, { probe: true }), pt(2, Rating.Good, { probe: true })];
+    const [w7] = retentionWindows(points, NOW);
+    expect(w7.all).toEqual({ n: 2, rate: 0.5 });
+  });
+});

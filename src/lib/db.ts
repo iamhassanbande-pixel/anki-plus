@@ -82,6 +82,13 @@ export interface ReviewRec extends Syncable {
   ivl?: number;
   /** Confiance annoncée avant la réponse ; absente si non demandée (nouvelle carte, saisie, réglage désactivé). */
   conf?: Confidence;
+  /**
+   * Probabilité de réussite prédite par FSRS juste avant la réponse (0–1). Enregistrée seulement pour une carte déjà
+   * en révision, revue au moins un jour après la précédente : c'est ce qu'on peut juger (ni apprentissage, ni même jour).
+   */
+  r?: number;
+  /** Carte de contrôle : tirée au hasard hors planning pour mesurer l'oubli réel, sans le biais du planning. */
+  probe?: true;
 }
 
 export interface SettingRec extends Syncable {
