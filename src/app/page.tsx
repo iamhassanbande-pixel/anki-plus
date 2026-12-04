@@ -297,7 +297,7 @@ export default function Home() {
                       aria-expanded={n.children.length ? open : undefined}
                       className={`grid size-11 shrink-0 place-items-center text-muted ${n.children.length ? "" : "invisible"}`}
                     >
-                      <Icon name="chevron-right" size={18} className={open ? "rotate-90" : ""} />
+                      <Icon name="chevron-right" size={18} className={`motion-safe:transition-transform motion-safe:duration-150 motion-safe:ease-out ${open ? "rotate-90" : ""}`} />
                     </button>
                     {n.deck ? (
                       <Link href={`/review?mode=focus&deck=${n.deck.id}`} className="min-w-0 flex-1 py-2">

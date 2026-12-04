@@ -639,8 +639,9 @@ function ReviewInner() {
               </div>
             )}
             <div
-              className="relative space-y-4"
-              style={{ transform: drag ? `translate(${drag.dx * 0.7}px, ${drag.dy * 0.7}px) rotate(${drag.dx / 25}deg)` : undefined, transition: drag ? "none" : "transform 180ms ease" }}
+              className="swipe-card relative space-y-4"
+              data-dragging={drag ? "" : undefined}
+              style={{ transform: drag ? `translate(${drag.dx * 0.7}px, ${drag.dy * 0.7}px) rotate(${drag.dx / 25}deg)` : undefined }}
             >
             {dragLabel && drag && (
               <span

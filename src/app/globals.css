@@ -124,6 +124,7 @@
     background: var(--background);
     color: var(--foreground);
     font-family: var(--font-sans);
+    overflow-wrap: anywhere; /* un nom de dossier ou une URL sans espace passe à la ligne au lieu d'élargir la page */
   }
   button,
   a,
@@ -134,6 +135,8 @@
   }
   button {
     cursor: pointer;
+    -webkit-user-select: none;
+    user-select: none; /* un appui long sur un bouton ne sélectionne pas son texte */
   }
   button:disabled {
     cursor: default;
@@ -159,7 +162,7 @@
   /* Bouton plein : la couleur vient de la classe bg-* posée à côté (bg-accent par défaut dans l'app). */
   .btn {
     @apply inline-flex min-h-12 items-center justify-center gap-2 rounded-xl px-5 py-3 text-base font-semibold text-on-solid;
-    transition: transform var(--dur-press) var(--ease-out), filter var(--dur-press) var(--ease-out), opacity var(--dur-ui) ease-out;
+    transition: transform var(--dur-press) var(--ease-out), filter var(--dur-press) var(--ease-out);
   }
   .btn:active:not(:disabled) {
     transform: scale(0.97);
@@ -188,6 +191,13 @@
   /* L'écran de révision n'a pas de barre de navigation : on libère son espace du bas. */
   main:has(.review-screen) {
     padding-bottom: 0;
+  }
+  /* Carte glissée : suit le doigt sans délai, puis revient en place si on relâche trop tôt. */
+  .swipe-card {
+    transition: transform 180ms var(--ease-out);
+  }
+  .swipe-card[data-dragging] {
+    transition: none;
   }
   /* Surface de base : carte et liste. */
   .surface {
@@ -220,4 +230,12 @@
 @media (prefers-reduced-motion: reduce) {
   .confetti { display: none; }
   .pop-in { animation: none; }
+  /* Mouvement réduit : plus de déplacement ni de zoom ; les couleurs et l'opacité changent, mais sans transition. */
+  *, *::before, *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+  .btn:active:not(:disabled) { transform: none; }
 }

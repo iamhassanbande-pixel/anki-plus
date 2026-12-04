@@ -84,7 +84,7 @@ export function FsrsOptimizer({ settings, onChange }: { settings: Settings; onCh
       ) : (
         <div className="space-y-2">
           <div className="h-2 overflow-hidden rounded-full bg-border">
-            <div className="h-full bg-accent transition-all" style={{ width: `${Math.round(progress * 100)}%` }} />
+            <div className="h-full origin-left bg-accent transition-transform duration-200 ease-out" style={{ transform: `scaleX(${Math.min(1, Math.max(0, progress))})` }} />
           </div>
           <div className="flex items-center justify-between text-sm text-muted">
             <span>Calcul en cours… {Math.round(progress * 100)} %</span>
