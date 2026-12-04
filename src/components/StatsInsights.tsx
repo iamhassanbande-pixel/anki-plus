@@ -28,7 +28,7 @@ export function WeeklyReportCard({ report }: { report: WeeklyReport }) {
     ["Meilleur jour", w.bestDay ? `${new Date(w.bestDay.date).toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" })} · ${w.bestDay.reviews}` : "—"],
   ];
   return (
-    <section className="rounded-xl border border-border bg-card p-4">
+    <section className="surface p-4">
       <p className="mb-3 text-sm text-muted">Rapport de la semaine <span className="text-xs">(7 derniers jours, comparés aux 7 précédents)</span></p>
       <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-2 text-sm">
         {rows.map(([label, value]) => (
@@ -55,7 +55,7 @@ export function RetentionCard({ windows, target }: { windows: RetentionWindow[];
   const v = verdict(w30.all.rate, w30.all.n, target);
   const tone = (rate: number | null, n: number) => (rate === null || n < 10 ? "" : rate >= target - 0.03 ? "text-ok" : rate >= target - 0.08 ? "text-warn" : "text-bad");
   return (
-    <section className="rounded-xl border border-border bg-card p-4">
+    <section className="surface p-4">
       <p className="mb-3 text-sm text-muted">Rétention réelle <span className="text-xs">(cartes déjà apprises) · objectif {Math.round(target * 100)} %</span></p>
       <div className="grid grid-cols-3 gap-3 text-center">
         {windows.map((w) => (
@@ -79,7 +79,7 @@ export function SubjectTimeCard({ week, month }: { week: SubjectTime[]; month: S
   const total = list.reduce((s, x) => s + x.ms, 0);
   const max = Math.max(1, ...list.map((x) => x.ms));
   return (
-    <section className="rounded-xl border border-border bg-card p-4">
+    <section className="surface p-4">
       <div className="mb-3 flex items-center justify-between">
         <p className="text-sm text-muted">Temps par matière</p>
         <div className="flex gap-1 text-xs">
@@ -124,7 +124,7 @@ export function ConfidenceCard({ cal }: { cal: Calibration }) {
     ["« Je sais » suivi d'un oubli", `${cal.overconfident}`],
   ];
   return (
-    <section className="rounded-xl border border-border bg-card p-4">
+    <section className="surface p-4">
       <p className="mb-3 text-sm text-muted">Confiance avant la réponse <span className="text-xs">(30 derniers jours, cartes déjà vues)</span></p>
       <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-2 text-sm">
         {rows.map(([label, value]) => (

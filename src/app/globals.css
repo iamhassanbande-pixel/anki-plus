@@ -148,6 +148,11 @@
   select {
     font-size: max(1rem, 16px); /* évite le zoom automatique d'iOS */
   }
+  input[type="checkbox"],
+  input[type="radio"],
+  input[type="range"] {
+    accent-color: var(--accent);
+  }
 }
 
 @layer components {
@@ -186,7 +191,7 @@
   }
   /* Surface de base : carte et liste. */
   .surface {
-    @apply rounded-2xl border border-border bg-card shadow-card;
+    @apply rounded-xl border border-border bg-card shadow-card;
   }
 }
 

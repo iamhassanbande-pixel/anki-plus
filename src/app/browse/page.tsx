@@ -1,5 +1,6 @@
 "use client";
 
+import { Icon, type IconName } from "@/components/Icon";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
@@ -81,10 +82,10 @@ export default function Browse() {
     };
   };
 
-  const chips: { id: NoteFlagFilter; label: string }[] = [
+  const chips: { id: NoteFlagFilter; label: string; icon?: IconName }[] = [
     { id: "all", label: "Toutes" },
-    { id: "leech", label: `🩸 Rebelles ${flags?.leech.size ?? 0}` },
-    { id: "suspended", label: `⏸ Suspendues ${flags?.suspended.size ?? 0}` },
+    { id: "leech", label: `Rebelles ${flags?.leech.size ?? 0}`, icon: "alert" },
+    { id: "suspended", label: `Suspendues ${flags?.suspended.size ?? 0}`, icon: "pause" },
   ];
 
   const toggle = (id: string) => setSelected((s) => { const n = new Set(s); if (!n.delete(id)) n.add(id); return n; });
@@ -102,8 +103,8 @@ export default function Browse() {
   return (
     <div className={`space-y-3 ${selecting ? "pb-40" : ""}`}>
       <div className="flex items-center justify-between pt-2">
-        <h1 className="text-2xl font-bold">Cartes</h1>
-        <button onClick={() => (selecting ? leaveSelection() : setSelecting(true))} className={`rounded-lg px-3 py-1.5 text-sm ${selecting ? "bg-accent text-on-solid" : "border border-border bg-card"}`}>
+        <h1 className="text-title font-bold">Cartes</h1>
+        <button onClick={() => (selecting ? leaveSelection() : setSelecting(true))} className={`min-h-10 rounded-xl px-3.5 text-sm font-medium ${selecting ? "bg-accent text-on-solid" : "border border-border bg-card"}`}>
           {selecting ? "Terminé" : "Sélectionner"}
         </button>
       </div>
@@ -115,8 +116,8 @@ export default function Browse() {
       </select>
       <div className="flex gap-2">
         {chips.map((c) => (
-          <button key={c.id} onClick={() => { setFlag(c.id); setLimit(PAGE); }} className={`rounded-full border px-3 py-1 text-sm ${flag === c.id ? "border-accent bg-accent text-on-solid" : "border-border bg-card"}`}>
-            {c.label}
+          <button key={c.id} onClick={() => { setFlag(c.id); setLimit(PAGE); }} className={`inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3.5 text-sm ${flag === c.id ? "border-accent bg-accent text-on-solid" : "border-border bg-card"}`}>
+            {c.icon && <Icon name={c.icon} size={14} />}{c.label}
           </button>
         ))}
       </div>
@@ -135,7 +136,7 @@ export default function Browse() {
           <div
             key={n.id}
             onClick={selecting ? () => toggle(n.id) : undefined}
-            className={`rounded-xl border bg-card p-3 ${checked ? "border-accent ring-1 ring-accent" : "border-border"} ${f.suspended ? "opacity-60" : ""} ${selecting ? "cursor-pointer" : ""}`}
+            className={`rounded-xl border bg-card p-3.5 shadow-card ${checked ? "border-accent ring-1 ring-accent" : "border-border"} ${f.suspended ? "opacity-60" : ""} ${selecting ? "cursor-pointer" : ""}`}
           >
             <div className="flex gap-3">
               {selecting && (
@@ -145,9 +146,9 @@ export default function Browse() {
                 <MathText text={n.front} mathematica={n.mathematica} className="text-base" />
                 {n.back && <MathText text={n.back} mathematica={n.mathematica} className="mt-2 border-t border-border pt-2 text-sm text-muted" />}
                 <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
-                  <span className="rounded bg-border px-1.5 py-0.5">{NOTE_TYPE_LABEL[n.type]}{f.count > 1 ? ` ×${f.count}` : ""}</span>
-                  {f.leech && <span className="rounded bg-bad/15 px-1.5 py-0.5 text-bad">🩸 rebelle</span>}
-                  {f.suspended && <span className="rounded bg-border px-1.5 py-0.5">⏸ suspendue</span>}
+                  <span className="rounded bg-raised px-1.5 py-0.5">{NOTE_TYPE_LABEL[n.type]}{f.count > 1 ? ` ×${f.count}` : ""}</span>
+                  {f.leech && <span className="inline-flex items-center gap-1 rounded bg-bad/15 px-1.5 py-0.5 text-bad"><Icon name="alert" size={12} />rebelle</span>}
+                  {f.suspended && <span className="inline-flex items-center gap-1 rounded bg-raised px-1.5 py-0.5"><Icon name="pause" size={12} />suspendue</span>}
                   <span>{deckName.get(n.deckId)?.replaceAll(SEP, " › ")}</span>
                   {n.tags.map((t) => <button key={t} onClick={(e) => { e.stopPropagation(); setQ(`#${t}`); }} className="text-accent">#{t}</button>)}
                 </div>
@@ -155,12 +156,12 @@ export default function Browse() {
             </div>
             {!selecting && (
               <>
-                <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 border-t border-border pt-2 text-sm">
-                  <Link href={`/edit?id=${n.id}`} className="text-accent">Modifier</Link>
-                  <button onClick={() => setNoteSuspended(n.id, !f.suspended)} className="text-accent">{f.suspended ? "Réactiver" : "Suspendre"}</button>
-                  <button onClick={() => duplicateNote(n.id)} className="text-accent">Dupliquer</button>
-                  <button onClick={() => setMoving(moving === n.id ? null : n.id)} className="text-accent">Déplacer</button>
-                  <button onClick={() => confirm("Supprimer cette carte ?") && deleteNote(n.id)} className="ml-auto text-bad">Supprimer</button>
+                <div className="mt-2 flex flex-wrap gap-1 border-t border-border pt-2 text-sm">
+                  <Link href={`/edit?id=${n.id}`} className="inline-flex min-h-10 items-center rounded-lg px-2.5 text-accent">Modifier</Link>
+                  <button onClick={() => setNoteSuspended(n.id, !f.suspended)} className="inline-flex min-h-10 items-center rounded-lg px-2.5 text-accent">{f.suspended ? "Réactiver" : "Suspendre"}</button>
+                  <button onClick={() => duplicateNote(n.id)} className="inline-flex min-h-10 items-center rounded-lg px-2.5 text-accent">Dupliquer</button>
+                  <button onClick={() => setMoving(moving === n.id ? null : n.id)} className="inline-flex min-h-10 items-center rounded-lg px-2.5 text-accent">Déplacer</button>
+                  <button onClick={() => confirm("Supprimer cette carte ?") && deleteNote(n.id)} className="inline-flex min-h-10 items-center rounded-lg px-2.5 ml-auto text-bad">Supprimer</button>
                 </div>
                 {moving === n.id && (
                   <select

@@ -1,5 +1,6 @@
 "use client";
 
+import { Icon, type IconName } from "@/components/Icon";
 import Link from "next/link";
 import { useLiveQuery } from "dexie-react-hooks";
 import { Rating } from "ts-fsrs";
@@ -115,25 +116,25 @@ export default function Stats() {
     .sort((a, b) => b.h.fragile / b.h.seen - a.h.fragile / a.h.seen || b.h.fragile - a.h.fragile)
     .slice(0, 8);
 
-  const tiles: [string, string][] = [
+  const tiles: [string, string, IconName?][] = [
     ["Aujourd’hui", `${t.count}`],
     ["Réussite", t.count ? `${Math.round((t.correct / t.count) * 100)} %` : "—"],
     ["Difficiles", `${t.hard}`],
     ["Temps moyen", t.count ? `${avgSec} s` : "—"],
-    ["Série", `🔥 ${streak} j`],
+    ["Série", `${streak} j`, "flame"],
     ["Cartes actives", `${total}`],
-    ["🩸 Rebelles", `${leeches}`],
-    ["⏸ Suspendues", `${suspended}`],
+    ["Rebelles", `${leeches}`, "alert"],
+    ["Suspendues", `${suspended}`, "pause"],
   ];
 
   return (
     <div className="space-y-5">
-      <h1 className="pt-2 text-2xl font-bold">Statistiques</h1>
+      <h1 className="pt-2 text-title font-bold">Statistiques</h1>
       <div className="grid grid-cols-2 gap-3">
-        {tiles.map(([label, value]) => (
-          <div key={label} className="rounded-xl border border-border bg-card p-4">
-            <p className="text-sm text-muted">{label}</p>
-            <p className="text-2xl font-bold">{value}</p>
+        {tiles.map(([label, value, icon]) => (
+          <div key={label} className="surface p-4">
+            <p className="flex items-center gap-1.5 text-footnote font-medium text-muted">{icon && <Icon name={icon} size={14} />}{label}</p>
+            <p className="mt-0.5 text-title font-bold tabular-nums">{value}</p>
           </div>
         ))}
       </div>
@@ -144,7 +145,7 @@ export default function Stats() {
       <SubjectTimeCard week={data.timeWeek} month={data.timeMonth} />
 
       {weakFolders.length > 0 && (
-        <section className="rounded-xl border border-border bg-card p-4">
+        <section className="surface p-4">
           <p className="mb-3 text-sm text-muted">Chapitres à renforcer</p>
           <ul className="space-y-3">
             {weakFolders.map(({ d, h }) => (
@@ -165,7 +166,7 @@ export default function Stats() {
         </section>
       )}
 
-      <section className="rounded-xl border border-border bg-card p-4">
+      <section className="surface p-4">
         <p className="mb-3 text-sm text-muted">Révisions à venir ({FORECAST_DAYS} jours)</p>
         <div className="flex h-28 items-end gap-1">
           {forecast.map(({ d, n }, i) => (
@@ -178,7 +179,7 @@ export default function Stats() {
         </div>
       </section>
 
-      <section className="rounded-xl border border-border bg-card p-4">
+      <section className="surface p-4">
         <p className="mb-3 text-sm text-muted">Répartition des cartes</p>
         {total === 0 ? <p className="text-muted">Aucune carte.</p> : (
           <>
@@ -194,7 +195,7 @@ export default function Stats() {
         )}
       </section>
 
-      <section className="rounded-xl border border-border bg-card p-4">
+      <section className="surface p-4">
         <p className="mb-3 text-sm text-muted">Activité ({HEAT_WEEKS} semaines)</p>
         <div className="flex gap-1">
           {weeks.map((week, w) => (

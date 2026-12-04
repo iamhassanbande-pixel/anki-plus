@@ -16,7 +16,7 @@ function EditInner() {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between pt-2">
-        <h1 className="text-2xl font-bold">Modifier</h1>
+        <h1 className="text-title font-bold">Modifier</h1>
         <button onClick={() => router.back()} className="text-muted">Annuler</button>
       </div>
       <NoteForm key={note.note.id} note={note.note} onSaved={() => router.back()} />

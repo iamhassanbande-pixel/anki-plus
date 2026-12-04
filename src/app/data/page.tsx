@@ -62,10 +62,10 @@ export default function Data() {
 
   return (
     <div className="space-y-6">
-      <h1 className="pt-2 text-2xl font-bold">Données</h1>
+      <h1 className="pt-2 text-title font-bold">Données</h1>
       {msg && <p className="rounded-xl bg-accent/10 p-3 text-sm text-accent">{msg}</p>}
 
-      <section className="space-y-3 rounded-xl border border-border bg-card p-4">
+      <section className="space-y-3 surface p-4">
         <h2 className="font-semibold">Sauvegarde complète</h2>
         <p className="text-sm text-muted">
           Dossiers, cartes, images, historique et réglages, dans un seul fichier. Sur iPhone, choisis « Enregistrer dans Fichiers » (iCloud Drive) pour le garder à l’abri.
@@ -81,7 +81,7 @@ export default function Data() {
         </label>
       </section>
 
-      <section className="space-y-2 rounded-xl border border-border bg-card p-4">
+      <section className="space-y-2 surface p-4">
         <h2 className="font-semibold">Stockage sur cet appareil</h2>
         {storage ? (
           <>
@@ -99,7 +99,7 @@ export default function Data() {
         )}
       </section>
 
-      <section className="space-y-3 rounded-xl border border-border bg-card p-4">
+      <section className="space-y-3 surface p-4">
         <h2 className="font-semibold">Importer depuis Anki</h2>
         <p className="text-sm text-muted">
           Dans Anki : Fichier → Exporter → « Notes en texte brut (*.txt) », en cochant « inclure le HTML ». Les formules <code>\( \)</code> sont converties. Les images ne sont pas importées.

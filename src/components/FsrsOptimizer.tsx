@@ -60,7 +60,7 @@ export function FsrsOptimizer({ settings, onChange }: { settings: Settings; onCh
   const gain = result ? (result.before.validation - result.after.validation) / result.before.validation : 0;
 
   return (
-    <div className="space-y-3 rounded-xl border border-border bg-card p-4">
+    <div className="space-y-3 surface p-4">
       <div className="flex items-center justify-between gap-3">
         <p className="font-medium">Optimiser la planification (FSRS)</p>
         {settings.fsrsParams && <span className="rounded-full bg-ok/15 px-2.5 py-0.5 text-sm text-ok">personnalisée</span>}

@@ -24,7 +24,7 @@ function ago(ms?: number) {
 
 function Setup() {
   return (
-    <section className="space-y-3 rounded-xl border border-border bg-card p-4 text-sm">
+    <section className="space-y-3 surface p-4 text-sm">
       <h2 className="font-semibold">Configurer Supabase (une seule fois)</h2>
       <ol className="list-decimal space-y-2 pl-5">
         <li>Crée un projet gratuit sur <b>supabase.com</b>.</li>
@@ -67,7 +67,7 @@ export default function SyncPage() {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between pt-2">
-        <h1 className="text-2xl font-bold">Synchronisation</h1>
+        <h1 className="text-title font-bold">Synchronisation</h1>
         <Link href="/" className="text-muted">Fermer</Link>
       </div>
       <p className="text-sm text-muted">
@@ -84,7 +84,7 @@ export default function SyncPage() {
             e.preventDefault();
             void run(() => signIn(email, password));
           }}
-          className="space-y-3 rounded-xl border border-border bg-card p-4"
+          className="space-y-3 surface p-4"
         >
           <h2 className="font-semibold">Compte</h2>
           <input type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" className="field" />
@@ -113,7 +113,7 @@ export default function SyncPage() {
       )}
 
       {syncConfigured && signedIn && (
-        <section className="space-y-3 rounded-xl border border-border bg-card p-4">
+        <section className="space-y-3 surface p-4">
           <div className="flex items-center justify-between">
             <h2 className="font-semibold">{s.email}</h2>
             <span className={`rounded-full px-2.5 py-0.5 text-sm ${s.phase === "error" ? "bg-bad/15 text-bad" : s.phase === "offline" ? "bg-border text-muted" : "bg-ok/15 text-ok"}`}>

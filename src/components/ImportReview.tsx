@@ -1,5 +1,6 @@
 "use client";
 
+import { Icon } from "@/components/Icon";
 import { useMemo, useState, type ReactNode } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { createNote, db, ensureDeckPath, SEP, type NoteType } from "@/lib/db";
@@ -98,7 +99,7 @@ export function ImportReview({
 
   return (
     <section className="space-y-3">
-      <div className="space-y-2 rounded-xl border border-border bg-card p-4">
+      <div className="space-y-2 surface p-4">
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={mathematica} onChange={(e) => setMathematica(e.target.checked)} className="size-4" />
           Formules en syntaxe Mathematica (sinon LaTeX)
@@ -111,7 +112,7 @@ export function ImportReview({
 
       <p className="text-sm">
         <b>{items.length}</b> carte{items.length > 1 ? "s" : ""} détectée{items.length > 1 ? "s" : ""} · {folders.size} dossier{folders.size > 1 ? "s" : ""}
-        {withFormulaIssues > 0 && <span className="text-warn"> · ⚠ {withFormulaIssues} avec formule à vérifier</span>}
+        {withFormulaIssues > 0 && <span className="text-warn"> · <Icon name="alert" size={14} className="inline align-text-bottom" /> {withFormulaIssues} avec formule à vérifier</span>}
       </p>
       {notice}
       {missingPath && <p className="text-sm text-bad">Indique un dossier de destination.</p>}
@@ -131,7 +132,7 @@ export function ImportReview({
           <MathText text={r.it.front} mathematica={mathematica} />
           {r.it.back && <MathText text={r.it.back} mathematica={mathematica} className="mt-1 border-t border-border pt-1 text-muted" />}
           {r.it.tags && r.it.tags.length > 0 && <p className="mt-1 text-xs text-accent">{r.it.tags.map((t) => `#${t}`).join(" ")}</p>}
-          {r.formulas.map((f, k) => <p key={k} className="mt-1 text-xs text-warn">⚠ <code>{f.src}</code> : {f.message}</p>)}
+          {r.formulas.map((f, k) => <p key={k} className="mt-1 text-xs text-warn"><Icon name="alert" size={12} className="mr-1 inline align-text-bottom" /><code>{f.src}</code> : {f.message}</p>)}
         </div>
       ))}
       {rows.length > PREVIEW_LIMIT && <p className="text-center text-sm text-muted">… et {rows.length - PREVIEW_LIMIT} autres cartes (non affichées, mais importées).</p>}

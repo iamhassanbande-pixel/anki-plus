@@ -1,5 +1,6 @@
 "use client";
 
+import { Icon } from "@/components/Icon";
 import { useMemo, useRef, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { formulaProblems } from "@/lib/formulas";
@@ -145,11 +146,11 @@ export function NoteForm({ note, initial, onSaved }: { note?: Note; initial?: Pi
       </label>
 
       <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
-        <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => fileRef.current?.click()} className="shrink-0 rounded-lg border border-border bg-card px-3 py-2 text-base" aria-label="Ajouter une photo">
-          📷
+        <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => fileRef.current?.click()} className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl border border-border bg-card px-3.5 text-base" aria-label="Ajouter une photo">
+          <Icon name="camera" size={20} />
         </button>
         {SYMBOLS.map((s) => (
-          <button key={s.label} type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => insert(s.insert)} className="shrink-0 rounded-lg border border-border bg-card px-3 py-2 text-base">
+          <button key={s.label} type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => insert(s.insert)} className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl border border-border bg-card px-3.5 text-base">
             {s.label}
           </button>
         ))}
@@ -172,7 +173,7 @@ export function NoteForm({ note, initial, onSaved }: { note?: Note; initial?: Pi
 
       {problems.length > 0 && (
         <ul className="space-y-1 rounded-xl border border-warn bg-warn/10 p-3 text-sm text-warn">
-          {problems.map((p, i) => <li key={i}>⚠ <code>{p.src}</code> : {p.message}</li>)}
+          {problems.map((p, i) => <li key={i}><Icon name="alert" size={14} className="mr-1 inline align-text-bottom" /><code>{p.src}</code> : {p.message}</li>)}
         </ul>
       )}
       {error && <p className="text-sm text-bad">{error}</p>}

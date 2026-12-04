@@ -11,7 +11,7 @@ export function AmbientTest({ volume, onVolume }: { volume: number; onVolume: (v
   useEffect(() => () => stopAmbient(), []);
 
   return (
-    <div className="flex items-center gap-3 rounded-xl border border-border bg-card p-4">
+    <div className="flex items-center gap-3 surface p-4">
       <button
         onClick={() => {
           if (playing) stopAmbient();

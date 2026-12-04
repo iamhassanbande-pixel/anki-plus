@@ -48,7 +48,7 @@ export default function Bulk() {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between pt-2">
-        <h1 className="text-2xl font-bold">Saisie en masse</h1>
+        <h1 className="text-title font-bold">Saisie en masse</h1>
         <Link href="/import" className="text-sm text-accent">Depuis Excel →</Link>
       </div>
       <p className="text-sm text-muted">
@@ -61,7 +61,7 @@ export default function Bulk() {
       <textarea value={text} onChange={(e) => setText(e.target.value)} rows={10} spellCheck={false} placeholder={EXAMPLE} className="field font-mono text-sm" />
       {!text && <button onClick={() => setText(EXAMPLE)} className="text-sm text-accent underline">Insérer un exemple</button>}
 
-      <div className="space-y-3 rounded-xl border border-border bg-card p-4">
+      <div className="space-y-3 surface p-4">
         <label className="block text-sm">
           <span className="mb-1 block font-medium">Dossier par défaut (lignes sans en-tête)</span>
           <input list="decks" value={defaultDeck} onChange={(e) => setDefaultDeck(e.target.value)} placeholder="École::Maths::Chapitre 1" className="field" />

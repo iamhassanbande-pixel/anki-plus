@@ -32,7 +32,7 @@ export function VersionInfo() {
   }, [check]);
 
   return (
-    <div className="space-y-2 rounded-xl border border-border bg-card p-4">
+    <div className="space-y-2 surface p-4">
       <p className="text-sm">
         Sur cet appareil : <code>{short(CURRENT_BUILD)}</code> · En ligne : <code>{state === "checking" ? "…" : short(remote)}</code>
       </p>

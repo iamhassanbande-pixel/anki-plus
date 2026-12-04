@@ -9,7 +9,7 @@ import { VersionInfo } from "@/components/VersionInfo";
 
 function Row({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
-    <div className="space-y-1.5 rounded-xl border border-border bg-card p-4">
+    <div className="space-y-1.5 surface p-4">
       <div className="flex items-center justify-between gap-3">
         <p className="font-medium">{label}</p>
         {children}
@@ -41,7 +41,7 @@ export default function SettingsPage() {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between pt-2">
-        <h1 className="text-2xl font-bold">Réglages</h1>
+        <h1 className="text-title font-bold">Réglages</h1>
         <Link href="/" className="text-muted">Fermer</Link>
       </div>
 

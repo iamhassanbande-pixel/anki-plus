@@ -33,6 +33,7 @@ const PATHS = {
   trash: <><path d="M4 7h16M10 11v6M14 11v6" /><path d="M6 7l1 13h10l1-13M9 7V4h6v3" /></>,
   alert: <><path d="M12 3.500L2.500 20h19z" /><path d="M12 10v4.500M12 17.500v.5" /></>,
   help: <><circle cx="12" cy="12" r="9" /><path d="M9.500 9.500a2.500 2.500 0 114 2c-.8.600-1.500 1-1.500 2.200M12 17v.5" /></>,
+  camera: <><path d="M4 8h3l2-3h6l2 3h3v11H4z" /><circle cx="12" cy="13" r="3.500" /></>,
   sparkle: <path d="M12 3l1.800 5.200L19 10l-5.200 1.800L12 17l-1.800-5.200L5 10l5.200-1.800z" />,
 } as const;
 
