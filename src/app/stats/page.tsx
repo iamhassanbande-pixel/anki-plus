@@ -10,6 +10,7 @@ import { isLeech, subjectOf } from "@/lib/session";
 import { loadSettings } from "@/lib/settings";
 import { calibration, retentionWindows, timeBySubject, weeklyReport, type ReviewPoint } from "@/lib/stats";
 import { currentStreak, dayKey } from "@/lib/streak";
+import { ReliabilityCard } from "@/components/Reliability";
 import { ConfidenceCard, RetentionCard, SubjectTimeCard, WeeklyReportCard } from "@/components/StatsInsights";
 import { State } from "@/lib/scheduler";
 
@@ -39,7 +40,7 @@ export default function Stats() {
     await db.reviews.where("reviewedAt").aboveOrEqual(addDays(base, -HISTORY_DAYS)).each((r) => {
       const k = dayKey(r.reviewedAt);
       perDay.set(k, (perDay.get(k) ?? 0) + 1);
-      if (r.reviewedAt.getTime() >= detailSince) points.push({ t: r.reviewedAt.getTime(), rating: r.rating, ms: r.durationMs, state: r.state, ivl: r.ivl, conf: r.conf, cardId: r.cardId });
+      if (r.reviewedAt.getTime() >= detailSince) points.push({ t: r.reviewedAt.getTime(), rating: r.rating, ms: r.durationMs, state: r.state, ivl: r.ivl, conf: r.conf, probe: r.probe, cardId: r.cardId });
       if (k === todayKey) {
         t.count++;
         if (r.rating !== Rating.Again) t.correct++;
@@ -129,7 +130,13 @@ export default function Stats() {
 
   return (
     <div className="space-y-5">
-      <h1 className="pt-2 text-title font-bold">Statistiques</h1>
+      <div className="flex items-center justify-between gap-3 pt-2">
+        <h1 className="text-title font-bold">Statistiques</h1>
+        <Link href="/exams" className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-border bg-card px-3.5 text-sm font-medium text-accent">
+          <Icon name="trophy" size={18} />
+          Examens
+        </Link>
+      </div>
       <div className="grid grid-cols-2 gap-3">
         {tiles.map(([label, value, icon]) => (
           <div key={label} className="surface p-4">
@@ -218,6 +225,8 @@ export default function Stats() {
           ))}
         </div>
       </section>
+
+      <ReliabilityCard />
     </div>
   );
 }

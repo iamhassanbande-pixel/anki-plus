@@ -15,6 +15,8 @@ export interface ReviewPoint {
   ivl?: number;
   /** Confiance annoncée avant la réponse (absente des anciennes entrées). */
   conf?: "sure" | "unsure";
+  /** Carte de contrôle (hors planning) : exclue de la rétention réelle, qu'elle fausserait (cartes plus faciles que celles qui sont dues). */
+  probe?: boolean;
   cardId: string;
 }
 
@@ -56,7 +58,7 @@ export function retentionWindows(points: ReviewPoint[], now: number, windows = [
   const today = startOfDayMs(now);
   return windows.map((days) => {
     const since = today - (days - 1) * DAY;
-    const learned = points.filter((p) => p.t >= since && p.state === State.Review);
+    const learned = points.filter((p) => p.t >= since && p.state === State.Review && !p.probe);
     return { days, all: rateOf(learned), mature: rateOf(learned.filter((p) => (p.ivl ?? 0) >= MATURE_IVL_DAYS)) };
   });
 }

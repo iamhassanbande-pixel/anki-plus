@@ -284,3 +284,61 @@ describe("retrievability : même résultat que l'API de ts-fsrs", () => {
     expect(retrievability(fresh("a").card, NOW)).toBe(0);
   });
 });
+
+describe("cartes de contrôle", () => {
+  const future = (c: Cand, days = 5) => {
+    c.card.due = new Date(NOW.getTime() + days * DAY);
+    c.card.fsrs.due = c.card.due;
+    return c;
+  };
+  const due = () => Array.from({ length: 12 }, () => review({ agoDays: 20, stabilityDays: 8 }));
+  const notDue = () => Array.from({ length: 6 }, () => future(review({ agoDays: 10, stabilityDays: 30 })));
+  const first = () => 0; // tirage déterministe
+
+  it("n'apparaissent pas au début de la session ni quand le quota est nul", () => {
+    const pool = [...due(), ...notDue()];
+    expect(pickDaily(pool, daily({ probeQuota: 3, picked: 0 }), first)?.probe).toBeUndefined();
+    expect(pickDaily(pool, daily({ probeQuota: 3, picked: 3 }), first)?.probe).toBeUndefined();
+    expect(pickDaily(pool, daily({ probeQuota: 0, picked: 4 }), first)?.probe).toBeUndefined();
+    expect(pickDaily(pool, daily({ picked: 4 }), first)?.probe).toBeUndefined(); // quota absent = aucune
+  });
+
+  it("une carte non due, assez ancienne, est servie à la 5e carte puis toutes les 7 cartes jusqu'au quota", () => {
+    const pool = [...due(), ...notDue()];
+    const at = (picked: number, shown = 0) => pickDaily(pool, daily({ probeQuota: 2, probesShown: shown, picked }), first);
+    const p = at(4)!;
+    expect(p.probe).toBe(true);
+    expect(p.card.due.getTime()).toBeGreaterThan(NOW.getTime());
+    expect(at(5)?.probe).toBeUndefined();
+    expect(at(10)?.probe).toBeUndefined();
+    expect(at(11, 1)?.probe).toBe(true);
+    expect(at(18, 2)?.probe).toBeUndefined(); // quota atteint
+  });
+
+  it("la copie renvoyée porte le drapeau, jamais la carte du pool", () => {
+    const pool = [...due(), ...notDue()];
+    const p = pickDaily(pool, daily({ probeQuota: 1, picked: 4 }), first)!;
+    expect(pool.some((c) => c.probe)).toBe(false);
+    expect(pool.find((c) => c.card.id === p.card.id)?.probe).toBeUndefined();
+  });
+
+  it("ignore les cartes dues, trop récentes, pas encore apprises ou dont la note est déjà vue", () => {
+    const recent = future(review({ agoDays: 1, stabilityDays: 30 }));
+    const learning = future(review({ agoDays: 10 }));
+    learning.card.fsrs.state = State.Learning;
+    const buried = future(review({ agoDays: 10, stabilityDays: 30 }));
+    const ok = future(review({ agoDays: 10, stabilityDays: 30 }));
+    const st = daily({ probeQuota: 1, picked: 4, buried: new Set([buried.note.id]) });
+    expect(pickDaily([...due(), recent, learning, buried, ok], st, first)?.card.id).toBe(ok.card.id);
+    // aucune candidate : la session continue normalement
+    const none = pickDaily([...due(), recent, buried], st, first)!;
+    expect(none.probe).toBeUndefined();
+  });
+
+  it("une carte d'apprentissage dont l'heure est venue passe avant le contrôle", () => {
+    const l = review({ agoDays: 0 });
+    l.card.fsrs.state = State.Learning;
+    l.card.due = new Date(NOW.getTime() - 1000);
+    expect(pickDaily([l, ...notDue()], daily({ probeQuota: 3, picked: 4 }), first)).toBe(l);
+  });
+});

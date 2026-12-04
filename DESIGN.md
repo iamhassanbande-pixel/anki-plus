@@ -75,6 +75,13 @@ Légende : *Dit* = formulé par le propriétaire (sa demande initiale, entre gui
 - **Le focus clavier reste visible** (`:focus-visible`, contour accent 2 px). Ne jamais écrire `outline-none` sans le remplacer, sauf `.field` qui a son propre anneau.
 - **Navigation basse flottante, masquée pendant la révision ; l'onglet actif porte `aria-current="page"`.**
 
+## Indicateurs de performance
+
+- **Un indicateur chiffré n'apparaît qu'avec son incertitude ou son effectif.** Taux de réussite : intervalle de Wilson à 95 % ; mesures du modèle : nombre de réponses affiché. Sous le seuil (`MIN_FOR_QUALITY` = 200 réponses, `MIN_FOR_COMPARISON` = 30), on écrit « pas encore assez de réponses » avec une barre de progression, jamais un chiffre trompeur.
+  Why (dit) : « des indicateurs fiables ».
+- **Les cartes de contrôle (`probe`) servent à mesurer, pas à planifier.** Elles sont exclues de la rétention réelle (sinon elle serait biaisée) et annoncées à l'écran (« Contrôle : … »). Réglable (0 à 10 par session) dans les Réglages.
+- **Les notes d'examen sont le seul juge du progrès réel.** La page Examens rapproche la préparation (révisions des 30 jours avant) des notes, en le disant : sous 10 notes, ce sont des repères, pas des preuves.
+
 ## Contrôle avant de rendre une modification d'interface
 
 1. `npm run lint`, `npm run typecheck`, `npm test`, `npm run build` et `STATIC_EXPORT=1 npm run build` passent.

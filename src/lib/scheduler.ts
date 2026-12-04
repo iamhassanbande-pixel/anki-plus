@@ -39,6 +39,17 @@ export function retrievability(card: CardRec, now = new Date(), retention = DEFA
   return scheduler(retention).forgetting_curve(days, +f.stability.toFixed(8));
 }
 
+/**
+ * Probabilité de réussite à enregistrer avec la révision : seulement pour une carte en révision, revue au moins un jour
+ * plus tôt (même périmètre que ce que l'optimiseur sait juger). Arrondie à 4 décimales pour alléger l'historique.
+ */
+export function predictedRecall(card: CardRec, now = new Date(), retention = DEFAULT_SETTINGS.retention): number | undefined {
+  const f = card.fsrs;
+  if (f.state !== State.Review || !f.last_review) return undefined;
+  if (now.getTime() - new Date(f.last_review).getTime() < 86_400_000) return undefined;
+  return Math.round(retrievability(card, now, retention) * 10_000) / 10_000;
+}
+
 export function formatInterval(from: Date, to: Date): string {
   const min = Math.max(1, Math.round((to.getTime() - from.getTime()) / 60000));
   if (min < 60) return `${min} min`;
@@ -104,8 +115,10 @@ export async function reviewCard(
   durationMs: number,
   retention = DEFAULT_SETTINGS.retention,
   confidence?: Confidence,
+  opts: { probe?: boolean } = {},
 ): Promise<{ card: CardRec; reviewId: string }> {
   const now = new Date();
+  const r = predictedRecall(card, now, retention);
   const { card: next } = scheduler(retention).next(card.fsrs, now, grade);
   // Une carte à long terme est due dès le début du jour choisi : la révision du matin la trouve.
   if (next.state === State.Review && next.scheduled_days >= 1) {
@@ -116,7 +129,7 @@ export async function reviewCard(
     // Seuls les champs de planification sont écrits : un déplacement ou une synchro survenus pendant la session ne sont pas écrasés.
     await db.cards.update(card.id, { fsrs: next, due: next.due, lastRating: grade });
     const id = newId();
-    await db.reviews.add({ id, cardId: card.id, rating: grade, reviewedAt: now, durationMs, state: card.fsrs.state, ivl: card.fsrs.scheduled_days, ...(confidence ? { conf: confidence } : {}) });
+    await db.reviews.add({ id, cardId: card.id, rating: grade, reviewedAt: now, durationMs, state: card.fsrs.state, ivl: card.fsrs.scheduled_days, ...(confidence ? { conf: confidence } : {}), ...(r === undefined ? {} : { r }), ...(opts.probe ? { probe: true as const } : {}) });
     return id;
   });
   return { card: updated, reviewId };

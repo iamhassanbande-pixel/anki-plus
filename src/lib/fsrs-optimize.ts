@@ -96,6 +96,39 @@ export function evaluate(w: readonly number[], seqs: Sequence[]): Loss {
   return { loss: n ? sum / n : Infinity, n };
 }
 
+/** Probabilité annoncée et issue réelle pour chaque révision mesurable (carte déjà vue, au moins un jour après la précédente). */
+export function predictions(w: readonly number[], seqs: Sequence[]): { p: number; y: 0 | 1 }[] {
+  if (w.length !== FSRS_WEIGHT_COUNT || w.some((x) => !Number.isFinite(x))) return [];
+  const out: { p: number; y: 0 | 1 }[] = [];
+  try {
+    const algo = new FSRSAlgorithm(generatorParameters({ w: [...w] }));
+    for (const seq of seqs) {
+      let mem: FSRSState | null = null;
+      for (let i = 0; i < seq.length; i++) {
+        const { days, rating } = seq[i];
+        if (i > 0 && days >= 1 && mem) out.push({ p: Math.min(1 - EPS, Math.max(EPS, algo.forgetting_curve(days, mem.stability))), y: rating > 1 ? 1 : 0 });
+        mem = algo.next_state(mem, i === 0 ? 0 : days, rating);
+      }
+    }
+  } catch {
+    return [];
+  }
+  return out;
+}
+
+/**
+ * Évaluation rétrospective : rejoue l'historique avec les poids donnés (ou ceux par défaut de FSRS) et juge les prédictions.
+ * Avec des poids optimisés, seules les cartes de validation comptent (l'optimiseur ne les a pas utilisées pour s'ajuster) ;
+ * avec les poids par défaut, toutes les cartes sont hors échantillon.
+ */
+export function retrospectivePredictions(allReviews: RawReview[], customWeights?: readonly number[]): { preds: { p: number; y: 0 | 1 }[]; scope: "validation" | "all" } {
+  const sorted = [...allReviews].sort((a, b) => a.t - b.t);
+  const reviews = sorted.length > MAX_STEPS ? sorted.slice(sorted.length - MAX_STEPS) : sorted;
+  const w = customWeights ?? generatorParameters().w;
+  if (customWeights) return { preds: predictions(w, splitSequences(reviews).validation), scope: "validation" };
+  return { preds: predictions(w, buildSequences(reviews)), scope: "all" };
+}
+
 /** Hachage stable d'un identifiant → carte d'entraînement ou de validation. */
 function isValidationCard(cardId: string): boolean {
   let h = 2166136261;
