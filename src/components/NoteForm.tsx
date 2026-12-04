@@ -1,5 +1,6 @@
 "use client";
 
+import { Icon } from "@/components/Icon";
 import { useMemo, useRef, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { formulaProblems } from "@/lib/formulas";
@@ -126,30 +127,30 @@ export function NoteForm({ note, initial, onSaved }: { note?: Note; initial?: Pi
             key={t.type}
             type="button"
             onClick={() => setType(t.type)}
-            className={`flex-1 rounded-lg border px-2 py-2 text-sm ${effective === t.type ? "border-sky-600 bg-sky-600 text-white" : "border-border bg-card"}`}
+            className={`min-h-11 flex-1 rounded-lg border px-2 text-sm ${effective === t.type ? "border-accent bg-accent text-on-solid" : "border-border bg-card"}`}
           >
             {t.label}
           </button>
         ))}
       </div>
-      {isCloze && <p className="text-sm text-sky-600">Trous détectés : {clozeNumbers(front).length} carte(s) seront générées (c{clozeNumbers(front).join(", c")}).</p>}
+      {isCloze && <p className="text-sm text-accent">Trous détectés : {clozeNumbers(front).length} carte(s) seront générées (c{clozeNumbers(front).join(", c")}).</p>}
 
-      <label className="flex items-center gap-2 text-sm">
+      <label className="flex min-h-11 items-center gap-2.5 text-sm">
         <input
           type="checkbox"
           checked={mathematica}
           onChange={(e) => { setMathematica(e.target.checked); store("mathematica", e.target.checked ? "1" : "0"); }}
-          className="size-4"
+          className="size-5"
         />
         Formules en syntaxe Mathematica (sinon LaTeX)
       </label>
 
       <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
-        <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => fileRef.current?.click()} className="shrink-0 rounded-lg border border-border bg-card px-3 py-2 text-base" aria-label="Ajouter une photo">
-          📷
+        <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => fileRef.current?.click()} className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl border border-border bg-card px-3.5 text-base" aria-label="Ajouter une photo">
+          <Icon name="camera" size={20} />
         </button>
         {SYMBOLS.map((s) => (
-          <button key={s.label} type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => insert(s.insert)} className="shrink-0 rounded-lg border border-border bg-card px-3 py-2 text-base">
+          <button key={s.label} type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => insert(s.insert)} className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl border border-border bg-card px-3.5 text-base">
             {s.label}
           </button>
         ))}
@@ -171,13 +172,13 @@ export function NoteForm({ note, initial, onSaved }: { note?: Note; initial?: Pi
       <input value={tags} onChange={(e) => setTags(e.target.value)} placeholder="Tags : analyse examen" className="field" />
 
       {problems.length > 0 && (
-        <ul className="space-y-1 rounded-xl border border-orange-500 bg-orange-500/10 p-3 text-sm text-orange-700 dark:text-orange-300">
-          {problems.map((p, i) => <li key={i}>⚠ <code>{p.src}</code> : {p.message}</li>)}
+        <ul className="space-y-1 rounded-xl border border-warn bg-warn/10 p-3 text-sm text-warn">
+          {problems.map((p, i) => <li key={i}><Icon name="alert" size={14} className="mr-1 inline align-text-bottom" /><code>{p.src}</code> : {p.message}</li>)}
         </ul>
       )}
-      {error && <p className="text-sm text-red-600">{error}</p>}
-      <button className="btn w-full bg-sky-600 disabled:opacity-40" disabled={!front.trim()}>{note ? "Enregistrer" : "Ajouter la carte"}</button>
-      {saved > 0 && <p className="text-center text-sm text-green-600">✓ {saved} note{saved > 1 ? "s" : ""} ajoutée{saved > 1 ? "s" : ""}</p>}
+      {error && <p className="text-sm text-bad">{error}</p>}
+      <button className="btn w-full bg-accent disabled:opacity-40" disabled={!front.trim()}>{note ? "Enregistrer" : "Ajouter la carte"}</button>
+      {saved > 0 && <p className="text-center text-sm text-ok">✓ {saved} note{saved > 1 ? "s" : ""} ajoutée{saved > 1 ? "s" : ""}</p>}
     </form>
   );
 }

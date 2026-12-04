@@ -11,14 +11,14 @@ export function AmbientTest({ volume, onVolume }: { volume: number; onVolume: (v
   useEffect(() => () => stopAmbient(), []);
 
   return (
-    <div className="flex items-center gap-3 rounded-xl border border-border bg-card p-4">
+    <div className="flex items-center gap-3 surface p-4">
       <button
         onClick={() => {
           if (playing) stopAmbient();
           else startAmbient(volume);
           setPlaying(!playing);
         }}
-        className="btn shrink-0 bg-sky-600 px-4 py-2 text-sm"
+        className="btn shrink-0 bg-accent px-4 py-2 text-sm"
       >
         {playing ? "⏹ Arrêter" : "▶ Écouter"}
       </button>
@@ -34,7 +34,7 @@ export function AmbientTest({ volume, onVolume }: { volume: number; onVolume: (v
             onVolume(v);
             setAmbientVolume(v);
           }}
-          className="min-w-0 flex-1"
+          className="h-11 min-w-0 flex-1"
         />
       </label>
     </div>

@@ -34,7 +34,7 @@ function renderMath(text: string, mathematica: boolean): ReactNode {
   );
 }
 
-const CLOZE_STYLE = "rounded bg-sky-500/20 px-1 font-medium text-sky-700 dark:text-sky-300";
+const CLOZE_STYLE = "rounded bg-accent/20 px-1 font-medium text-accent";
 
 export function MathText({
   text,

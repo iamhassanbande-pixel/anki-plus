@@ -13,12 +13,12 @@ export default function Data() {
   const [mathematica, setMathematica] = useState(false);
 
   const backup = useLiveQuery(loadBackupInfo, []);
-  const [storage, setStorage] = useState<{ persisted: boolean; usedMb: number } | null>(null);
+  const [storage, setStorage] = useState<{ persisted: boolean; usedMb: number } | null | undefined>(undefined); // undefined : lecture en cours ; null : indisponible
 
   useEffect(() => {
-    if (!navigator.storage) return;
-    Promise.all([navigator.storage.persisted?.() ?? false, navigator.storage.estimate?.() ?? {}]).then(([persisted, est]) =>
-      setStorage({ persisted, usedMb: Math.round(((est as StorageEstimate).usage ?? 0) / 1e5) / 10 }),
+    const s = navigator.storage;
+    Promise.all([s?.persisted?.() ?? false, s?.estimate?.() ?? {}]).then(([persisted, est]) =>
+      setStorage(s ? { persisted, usedMb: Math.round(((est as StorageEstimate).usage ?? 0) / 1e5) / 10 } : null),
     );
   }, []);
 
@@ -60,33 +60,36 @@ export default function Data() {
     setRows(null);
   }
 
+  // Tout ce qui est lu en local arrive d'un coup : sinon les blocs apparaissent un par un et repoussent ceux du dessous.
+  if (decks === undefined || backup === undefined || storage === undefined) return <p className="pt-10 text-center text-muted">Chargement…</p>;
+
   return (
     <div className="space-y-6">
-      <h1 className="pt-2 text-2xl font-bold">Données</h1>
-      {msg && <p className="rounded-xl bg-sky-600/10 p-3 text-sm text-sky-700 dark:text-sky-300">{msg}</p>}
+      <h1 className="pt-2 text-title font-bold">Données</h1>
+      {msg && <p className="rounded-xl bg-accent/10 p-3 text-sm text-accent">{msg}</p>}
 
-      <section className="space-y-3 rounded-xl border border-border bg-card p-4">
+      <section className="space-y-3 surface p-4">
         <h2 className="font-semibold">Sauvegarde complète</h2>
         <p className="text-sm text-muted">
           Dossiers, cartes, images, historique et réglages, dans un seul fichier. Sur iPhone, choisis « Enregistrer dans Fichiers » (iCloud Drive) pour le garder à l’abri.
         </p>
         <p className="text-sm">
           Dernière sauvegarde :{" "}
-          <b>{backup === undefined ? "…" : backup.lastAt ? new Date(backup.lastAt).toLocaleString("fr-FR", { dateStyle: "long", timeStyle: "short" }) : "jamais"}</b>
+          <b>{backup.lastAt ? new Date(backup.lastAt).toLocaleString("fr-FR", { dateStyle: "long", timeStyle: "short" }) : "jamais"}</b>
         </p>
-        <button onClick={download} className="btn w-full bg-sky-600">Sauvegarder</button>
-        <label className="btn block w-full cursor-pointer bg-zinc-600 text-center">
+        <button onClick={download} className="btn w-full bg-accent">Sauvegarder</button>
+        <label className="btn block w-full cursor-pointer btn-quiet text-center">
           Restaurer une sauvegarde
           <input type="file" accept="application/json,.json" onChange={restore} className="hidden" />
         </label>
       </section>
 
-      <section className="space-y-2 rounded-xl border border-border bg-card p-4">
+      <section className="space-y-2 surface p-4">
         <h2 className="font-semibold">Stockage sur cet appareil</h2>
         {storage ? (
           <>
             <p className="text-sm">
-              Protection contre l’effacement automatique : <b className={storage.persisted ? "text-green-600" : "text-orange-600"}>{storage.persisted ? "active" : "non garantie"}</b> · {storage.usedMb} Mo utilisés
+              Protection contre l’effacement automatique : <b className={storage.persisted ? "text-ok" : "text-warn"}>{storage.persisted ? "active" : "non garantie"}</b> · {storage.usedMb} Mo utilisés
             </p>
             {!storage.persisted && (
               <p className="text-sm text-muted">
@@ -99,12 +102,12 @@ export default function Data() {
         )}
       </section>
 
-      <section className="space-y-3 rounded-xl border border-border bg-card p-4">
+      <section className="space-y-3 surface p-4">
         <h2 className="font-semibold">Importer depuis Anki</h2>
         <p className="text-sm text-muted">
           Dans Anki : Fichier → Exporter → « Notes en texte brut (*.txt) », en cochant « inclure le HTML ». Les formules <code>\( \)</code> sont converties. Les images ne sont pas importées.
         </p>
-        <label className="btn block w-full cursor-pointer bg-sky-600 text-center">
+        <label className="btn block w-full cursor-pointer bg-accent text-center">
           Choisir un fichier .txt / .csv
           <input type="file" accept=".txt,.csv,.tsv,text/plain,text/csv" onChange={pickAnki} className="hidden" />
         </label>
@@ -112,7 +115,7 @@ export default function Data() {
           <div className="space-y-3">
             <p className="text-sm">{rows.length} carte{rows.length > 1 ? "s" : ""} détectée{rows.length > 1 ? "s" : ""}. Exemple : <i>{rows[0].front.slice(0, 80)}</i></p>
             {decks.length === 0 ? (
-              <p className="text-sm text-red-600">Crée d’abord un paquet depuis l’accueil.</p>
+              <p className="text-sm text-bad">Crée d’abord un paquet depuis l’accueil.</p>
             ) : (
               <>
                 <select value={deckId ?? decks[0].id} onChange={(e) => setDeckId(e.target.value)} className="field">
@@ -122,7 +125,7 @@ export default function Data() {
                   <input type="checkbox" checked={mathematica} onChange={(e) => setMathematica(e.target.checked)} className="size-4" />
                   Les formules sont en syntaxe Mathematica (sinon LaTeX)
                 </label>
-                <button onClick={runImport} className="btn w-full bg-green-600">Importer {rows.length} carte{rows.length > 1 ? "s" : ""}</button>
+                <button onClick={runImport} className="btn w-full bg-ok">Importer {rows.length} carte{rows.length > 1 ? "s" : ""}</button>
               </>
             )}
           </div>

@@ -1,43 +1,208 @@
 @import "tailwindcss";
 
+/*
+ * Anki+ : variables de design (direction « Ardoise »).
+ * Tout ce qui est visuel passe par ces variables : couleurs, rayons, ombres, polices, tailles de texte.
+ * Le mode sombre suit le système. Règles et raisons : DESIGN.md.
+ */
+
 :root {
-  --background: #fafafa;
-  --foreground: #171717;
+  color-scheme: light dark;
+
+  /* Surfaces et texte */
+  --background: #edf0f6;
+  --foreground: #0e1530;
   --card: #ffffff;
-  --muted: #71717a;
-  --border: #e4e4e7;
+  --raised: #e3e8f2;
+  --border: #dce2ee;
+  --muted: #55617e;
+
+  /* Accent et états (couleur pleine, ou teinte avec /10 /15 /20 ; texte posé dessus : on-solid) */
+  --accent: #0f766e;
+  --on-solid: #ffffff;
+  --ok: #0a6847;
+  --warn: #8f4a04;
+  --bad: #ab2830;
+  --info: #2f58c8;
+
+  /* Notation d'une carte : 1 À revoir, 2 Difficile, 3 Bon, 4 Facile */
+  --rate-again: #ab2830;
+  --rate-hard: #9a5206;
+  --rate-good: #0a6847;
+  --rate-easy: #2f58c8;
+  --on-rate: #ffffff;
+
+  /* Ombres : discrètes, jamais colorées */
+  --elev-card: 0 1px 2px rgb(14 21 48 / 0.06), 0 8px 24px -8px rgb(14 21 48 / 0.14);
+  --elev-float: 0 2px 6px rgb(14 21 48 / 0.12), 0 16px 40px -12px rgb(14 21 48 / 0.28);
+
+  /* Rythme de mouvement : press = retour au toucher, ui = apparition d'un élément */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --dur-press: 100ms;
+  --dur-ui: 200ms;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #0b1020;
+    --foreground: #e9edf8;
+    --card: #141b31;
+    --raised: #1d2744;
+    --border: #252f4f;
+    --muted: #95a2c2;
+
+    --accent: #5eead4;
+    --on-solid: #04201c;
+    --ok: #6ee7b7;
+    --warn: #fbbf6a;
+    --bad: #fca5a5;
+    --info: #a5b8ff;
+
+    --rate-again: #e5646c;
+    --rate-hard: #f2a45b;
+    --rate-good: #4fd1a1;
+    --rate-easy: #7c9cff;
+    --on-rate: #0b1020;
+
+    --elev-card: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 10px 30px -10px rgb(0 0 0 / 0.6);
+    --elev-float: 0 1px 0 rgb(255 255 255 / 0.06) inset, 0 18px 44px -12px rgb(0 0 0 / 0.75);
+  }
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
-  --color-muted: var(--muted);
+  --color-raised: var(--raised);
   --color-border: var(--border);
-  --font-sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-on-solid: var(--on-solid);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-bad: var(--bad);
+  --color-info: var(--info);
+  --color-rate-again: var(--rate-again);
+  --color-rate-hard: var(--rate-hard);
+  --color-rate-good: var(--rate-good);
+  --color-rate-easy: var(--rate-easy);
+  --color-on-rate: var(--on-rate);
+
+  /* Polices : celles du système (SF sur iPhone), aucun téléchargement, l'app reste utilisable hors-ligne. */
+  --font-sans: system-ui, -apple-system, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+
+  /* Rayons : petit (puces, champs), moyen (boutons), grand (cartes), très grand (carte du jour). */
+  --radius-md: 0.625rem;
+  --radius-lg: 0.875rem;
+  --radius-xl: 1.25rem;
+  --radius-2xl: 1.625rem;
+  --radius-3xl: 2rem;
+
+  --shadow-card: var(--elev-card);
+  --shadow-float: var(--elev-float);
+
+  /* Échelle typographique : display (grand chiffre), title (titre d'écran), headline (titre de carte). */
+  --text-display: 3.5rem;
+  --text-display--line-height: 1;
+  --text-display--letter-spacing: -0.03em;
+  --text-title: 1.625rem;
+  --text-title--line-height: 1.15;
+  --text-title--letter-spacing: -0.02em;
+  --text-headline: 1.0625rem;
+  --text-headline--line-height: 1.3;
+  --text-footnote: 0.8125rem;
+  --text-footnote--line-height: 1.35;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-    --card: #18181b;
-    --muted: #a1a1aa;
-    --border: #27272a;
+@layer base {
+  html {
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+  body {
+    background: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    overflow-wrap: anywhere; /* un nom de dossier ou une URL sans espace passe à la ligne au lieu d'élargir la page */
+  }
+  button,
+  a,
+  [role="button"],
+  summary,
+  label {
+    touch-action: manipulation;
+  }
+  button {
+    cursor: pointer;
+    -webkit-user-select: none;
+    user-select: none; /* un appui long sur un bouton ne sélectionne pas son texte */
+  }
+  button:disabled {
+    cursor: default;
+  }
+  /* Focus visible au clavier uniquement, jamais supprimé. */
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  input,
+  textarea,
+  select {
+    font-size: max(1rem, 16px); /* évite le zoom automatique d'iOS */
+  }
+  input[type="checkbox"],
+  input[type="radio"],
+  input[type="range"] {
+    accent-color: var(--accent);
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: var(--font-sans);
-}
-
-.btn {
-  @apply rounded-xl px-4 py-3 text-base font-semibold text-white transition active:scale-95;
-}
-.field {
-  @apply w-full rounded-xl border border-border bg-card px-3 py-2.5 text-base outline-none focus:ring-2 focus:ring-sky-500;
+@layer components {
+  /* Bouton plein : la couleur vient de la classe bg-* posée à côté (bg-accent par défaut dans l'app). */
+  .btn {
+    @apply inline-flex min-h-12 items-center justify-center gap-2 rounded-xl px-5 py-3 text-base font-semibold text-on-solid;
+    transition: transform var(--dur-press) var(--ease-out), filter var(--dur-press) var(--ease-out);
+  }
+  .btn:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .btn:hover:not(:disabled) {
+      filter: brightness(1.08);
+    }
+  }
+  /* Bouton neutre (actions secondaires). */
+  .btn-quiet {
+    @apply bg-raised text-foreground;
+  }
+  .field {
+    @apply min-h-12 w-full rounded-lg border border-border bg-card px-3.5 py-3 text-base outline-none;
+    transition: border-color var(--dur-ui) ease-out, box-shadow var(--dur-ui) ease-out;
+  }
+  .field:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent);
+  }
+  .field::placeholder {
+    color: var(--muted);
+    opacity: 0.8;
+  }
+  /* L'écran de révision n'a pas de barre de navigation : on libère son espace du bas. */
+  main:has(.review-screen) {
+    padding-bottom: 0;
+  }
+  /* Carte glissée : suit le doigt sans délai, puis revient en place si on relâche trop tôt. */
+  .swipe-card {
+    transition: transform 180ms var(--ease-out);
+  }
+  .swipe-card[data-dragging] {
+    transition: none;
+  }
+  /* Surface de base : carte et liste. */
+  .surface {
+    @apply rounded-xl border border-border bg-card shadow-card;
+  }
 }
 
 /* Fin de session : confettis et apparition en douceur (désactivés si l'utilisateur réduit les animations). */
@@ -65,4 +230,12 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .confetti { display: none; }
   .pop-in { animation: none; }
+  /* Mouvement réduit : plus de déplacement ni de zoom ; les couleurs et l'opacité changent, mais sans transition. */
+  *, *::before, *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+  .btn:active:not(:disabled) { transform: none; }
 }

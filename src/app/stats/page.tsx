@@ -1,5 +1,6 @@
 "use client";
 
+import { Icon, type IconName } from "@/components/Icon";
 import Link from "next/link";
 import { useLiveQuery } from "dexie-react-hooks";
 import { Rating } from "ts-fsrs";
@@ -100,7 +101,7 @@ export default function Stats() {
   const forecast = data.forecastCounts.map((n, i) => ({ d: addDays(base, i), n }));
   const maxF = Math.max(1, ...forecast.map((x) => x.n));
 
-  const COMP_STYLE: Record<string, string> = { nouvelles: "bg-zinc-400", apprentissage: "bg-orange-500", jeunes: "bg-sky-400", mûres: "bg-green-600" };
+  const COMP_STYLE: Record<string, string> = { nouvelles: "bg-muted/60", apprentissage: "bg-warn", jeunes: "bg-info", mûres: "bg-ok" };
 
   // Calendrier d'activité : colonnes = semaines (lundi→dimanche), la dernière contient aujourd'hui.
   const monday = addDays(base, -((base.getDay() + 6) % 7));
@@ -115,25 +116,25 @@ export default function Stats() {
     .sort((a, b) => b.h.fragile / b.h.seen - a.h.fragile / a.h.seen || b.h.fragile - a.h.fragile)
     .slice(0, 8);
 
-  const tiles: [string, string][] = [
+  const tiles: [string, string, IconName?][] = [
     ["Aujourd’hui", `${t.count}`],
     ["Réussite", t.count ? `${Math.round((t.correct / t.count) * 100)} %` : "—"],
     ["Difficiles", `${t.hard}`],
     ["Temps moyen", t.count ? `${avgSec} s` : "—"],
-    ["Série", `🔥 ${streak} j`],
+    ["Série", `${streak} j`, "flame"],
     ["Cartes actives", `${total}`],
-    ["🩸 Rebelles", `${leeches}`],
-    ["⏸ Suspendues", `${suspended}`],
+    ["Rebelles", `${leeches}`, "alert"],
+    ["Suspendues", `${suspended}`, "pause"],
   ];
 
   return (
     <div className="space-y-5">
-      <h1 className="pt-2 text-2xl font-bold">Statistiques</h1>
+      <h1 className="pt-2 text-title font-bold">Statistiques</h1>
       <div className="grid grid-cols-2 gap-3">
-        {tiles.map(([label, value]) => (
-          <div key={label} className="rounded-xl border border-border bg-card p-4">
-            <p className="text-sm text-muted">{label}</p>
-            <p className="text-2xl font-bold">{value}</p>
+        {tiles.map(([label, value, icon]) => (
+          <div key={label} className="surface p-4">
+            <p className="flex items-center gap-1.5 text-footnote font-medium text-muted">{icon && <Icon name={icon} size={14} />}{label}</p>
+            <p className="mt-0.5 text-title font-bold tabular-nums">{value}</p>
           </div>
         ))}
       </div>
@@ -144,7 +145,7 @@ export default function Stats() {
       <SubjectTimeCard week={data.timeWeek} month={data.timeMonth} />
 
       {weakFolders.length > 0 && (
-        <section className="rounded-xl border border-border bg-card p-4">
+        <section className="surface p-4">
           <p className="mb-3 text-sm text-muted">Chapitres à renforcer</p>
           <ul className="space-y-3">
             {weakFolders.map(({ d, h }) => (
@@ -152,10 +153,10 @@ export default function Stats() {
                 <Link href={`/review?mode=focus&deck=${d.id}`} className="block">
                   <div className="flex items-baseline justify-between gap-3">
                     <span className="truncate font-medium">{d.name.replaceAll("::", " › ")}</span>
-                    <span className="shrink-0 text-sm text-orange-600">{h.fragile}/{h.seen} fragiles</span>
+                    <span className="shrink-0 text-sm text-warn">{h.fragile}/{h.seen} fragiles</span>
                   </div>
                   <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-border">
-                    <div className="h-full bg-orange-500" style={{ width: `${(h.fragile / h.seen) * 100}%` }} />
+                    <div className="h-full bg-warn" style={{ width: `${(h.fragile / h.seen) * 100}%` }} />
                   </div>
                 </Link>
               </li>
@@ -165,20 +166,22 @@ export default function Stats() {
         </section>
       )}
 
-      <section className="rounded-xl border border-border bg-card p-4">
+      <section className="surface p-4">
         <p className="mb-3 text-sm text-muted">Révisions à venir ({FORECAST_DAYS} jours)</p>
-        <div className="flex h-28 items-end gap-1">
+        <div className="flex h-32 gap-1">
           {forecast.map(({ d, n }, i) => (
-            <div key={i} className="flex flex-1 flex-col items-center gap-1">
-              <span className="text-[10px] text-muted">{n || ""}</span>
-              <div className="w-full rounded-t bg-sky-600" style={{ height: `${(n / maxF) * 100}%`, minHeight: n ? 4 : 2, opacity: n ? 1 : 0.2 }} />
-              <span className="text-[10px] text-muted">{d.toLocaleDateString("fr-FR", { weekday: "narrow" })}</span>
+            <div key={i} className="flex min-w-0 flex-1 flex-col items-center gap-1">
+              <span className="h-3 whitespace-nowrap text-[10px] leading-3 tabular-nums text-muted">{n >= 1000 ? `${Math.round(n / 100) / 10}k`.replace(".", ",") : n || ""}</span>
+              <div className="flex w-full flex-1 items-end">
+                <div className="w-full rounded-t bg-accent" style={{ height: `${(n / maxF) * 100}%`, minHeight: n ? 4 : 2, opacity: n ? 1 : 0.2 }} />
+              </div>
+              <span className="h-3 text-[10px] leading-3 text-muted">{d.toLocaleDateString("fr-FR", { weekday: "narrow" })}</span>
             </div>
           ))}
         </div>
       </section>
 
-      <section className="rounded-xl border border-border bg-card p-4">
+      <section className="surface p-4">
         <p className="mb-3 text-sm text-muted">Répartition des cartes</p>
         {total === 0 ? <p className="text-muted">Aucune carte.</p> : (
           <>
@@ -194,7 +197,7 @@ export default function Stats() {
         )}
       </section>
 
-      <section className="rounded-xl border border-border bg-card p-4">
+      <section className="surface p-4">
         <p className="mb-3 text-sm text-muted">Activité ({HEAT_WEEKS} semaines)</p>
         <div className="flex gap-1">
           {weeks.map((week, w) => (
@@ -206,7 +209,7 @@ export default function Stats() {
                   <div
                     key={dayKey(d)}
                     title={`${d.toLocaleDateString("fr-FR")} : ${n}`}
-                    className={`aspect-square rounded-sm ${future ? "opacity-0" : n ? "bg-sky-600" : "bg-border"}`}
+                    className={`aspect-square rounded-sm ${future ? "opacity-0" : n ? "bg-accent" : "bg-border"}`}
                     style={n ? { opacity: 0.25 + 0.75 * (n / maxH) } : undefined}
                   />
                 );

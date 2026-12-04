@@ -2,7 +2,7 @@
 
 import { seededRandom } from "@/lib/ambient";
 
-const COLORS = ["#0284c7", "#22c55e", "#f59e0b", "#ef4444", "#a855f7", "#14b8a6"];
+const COLORS = ["var(--accent)", "var(--ok)", "var(--warn)", "var(--bad)", "var(--info)", "var(--rate-easy)"];
 
 /** Confettis qui tombent une fois (CSS seul, sans bibliothèque). Masqués si l'utilisateur réduit les animations. */
 export function Celebration({ count = 16 }: { count?: number }) {

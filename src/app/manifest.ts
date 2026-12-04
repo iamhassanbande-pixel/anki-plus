@@ -10,8 +10,8 @@ export default function manifest(): MetadataRoute.Manifest {
     description: "Répétition espacée pour les maths et les sciences",
     start_url: "/",
     display: "standalone",
-    background_color: "#0a0a0a",
-    theme_color: "#0284c7",
+    background_color: "#0b1020",
+    theme_color: "#0b1020",
     icons: [
       { src: "/icon", sizes: "512x512", type: "image/png" },
       { src: "/apple-icon", sizes: "180x180", type: "image/png" },

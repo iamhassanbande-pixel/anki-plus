@@ -5,10 +5,10 @@ import { newId } from "./id";
 import { DEFAULT_SETTINGS } from "./settings";
 
 export const GRADES: { grade: Grade; label: string; style: string }[] = [
-  { grade: Rating.Again, label: "À revoir", style: "bg-red-600 hover:bg-red-500" },
-  { grade: Rating.Hard, label: "Difficile", style: "bg-orange-500 hover:bg-orange-400" },
-  { grade: Rating.Good, label: "Bon", style: "bg-green-600 hover:bg-green-500" },
-  { grade: Rating.Easy, label: "Facile", style: "bg-sky-600 hover:bg-sky-500" },
+  { grade: Rating.Again, label: "À revoir", style: "bg-rate-again text-on-rate" },
+  { grade: Rating.Hard, label: "Difficile", style: "bg-rate-hard text-on-rate" },
+  { grade: Rating.Good, label: "Bon", style: "bg-rate-good text-on-rate" },
+  { grade: Rating.Easy, label: "Facile", style: "bg-rate-easy text-on-rate" },
 ];
 
 // Le fuzz et l'échéance sont gérés ici (lissage de charge), pas par ts-fsrs.

@@ -48,20 +48,20 @@ export default function Bulk() {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between pt-2">
-        <h1 className="text-2xl font-bold">Saisie en masse</h1>
-        <Link href="/import" className="text-sm text-sky-600">Depuis Excel →</Link>
+        <h1 className="text-title font-bold">Saisie en masse</h1>
+        <Link href="/import" className="text-sm text-accent">Depuis Excel →</Link>
       </div>
       <p className="text-sm text-muted">
         Une carte par ligne : <code>question :: réponse</code> (ou une tabulation, pour coller depuis un tableur). Une ligne avec <code>{"{{c1::…}}"}</code> n’a pas besoin de réponse.
         <code> ## Dossier::Sous-dossier</code> change le dossier des lignes qui suivent ; <code>&lt;br&gt;</code> fait un retour à la ligne.
       </p>
 
-      {message && <p className="rounded-xl bg-green-600/10 p-3 text-sm text-green-700 dark:text-green-400">{message}</p>}
+      {message && <p className="rounded-xl bg-ok/10 p-3 text-sm text-ok">{message}</p>}
 
       <textarea value={text} onChange={(e) => setText(e.target.value)} rows={10} spellCheck={false} placeholder={EXAMPLE} className="field font-mono text-sm" />
-      {!text && <button onClick={() => setText(EXAMPLE)} className="text-sm text-sky-600 underline">Insérer un exemple</button>}
+      {!text && <button onClick={() => setText(EXAMPLE)} className="text-sm text-accent underline">Insérer un exemple</button>}
 
-      <div className="space-y-3 rounded-xl border border-border bg-card p-4">
+      <div className="space-y-3 surface p-4">
         <label className="block text-sm">
           <span className="mb-1 block font-medium">Dossier par défaut (lignes sans en-tête)</span>
           <input list="decks" value={defaultDeck} onChange={(e) => setDefaultDeck(e.target.value)} placeholder="École::Maths::Chapitre 1" className="field" />
@@ -69,7 +69,7 @@ export default function Bulk() {
         </label>
         <div className="flex gap-2">
           {TYPES.map((t) => (
-            <button key={t.type} type="button" onClick={() => setType(t.type)} className={`flex-1 rounded-lg border px-2 py-2 text-sm ${type === t.type ? "border-sky-600 bg-sky-600 text-white" : "border-border bg-background"}`}>
+            <button key={t.type} type="button" onClick={() => setType(t.type)} className={`flex-1 rounded-lg border px-2 py-2 text-sm ${type === t.type ? "border-accent bg-accent text-on-solid" : "border-border bg-background"}`}>
               {t.label}
             </button>
           ))}
@@ -81,7 +81,7 @@ export default function Bulk() {
         items={items}
         type={type}
         extraTags={parseTags(tags)}
-        notice={invalid.length > 0 ? <p className="text-sm text-orange-600">{invalid.length} ligne{invalid.length > 1 ? "s" : ""} sans question ignorée{invalid.length > 1 ? "s" : ""} (n° {invalid.slice(0, 5).join(", ")}).</p> : undefined}
+        notice={invalid.length > 0 ? <p className="text-sm text-warn">{invalid.length} ligne{invalid.length > 1 ? "s" : ""} sans question ignorée{invalid.length > 1 ? "s" : ""} (n° {invalid.slice(0, 5).join(", ")}).</p> : undefined}
         onImported={(m) => {
           try { localStorage.setItem("lastBulkDeck", defaultDeck); } catch {}
           setText("");
