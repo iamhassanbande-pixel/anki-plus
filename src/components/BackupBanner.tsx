@@ -12,7 +12,7 @@ export function BackupBanner() {
   if (!reminder) return null;
 
   return (
-    <section className="rounded-xl border border-warn bg-warn/10 p-4 text-sm">
+    <section className="rounded-xl border border-warn/40 bg-card p-4 text-footnote">
       <p className="font-medium text-warn">
         {reminder.days === null ? "Tu n’as encore jamais sauvegardé tes cartes." : `Dernière sauvegarde il y a ${reminder.days} jours.`}
       </p>
@@ -21,11 +21,11 @@ export function BackupBanner() {
         <button
           disabled={busy}
           onClick={async () => { setBusy(true); try { await downloadBackup(); } finally { setBusy(false); } }}
-          className="btn bg-accent px-4 py-2 text-sm"
+          className="btn min-h-11 bg-accent px-4 py-2 text-sm"
         >
           Sauvegarder
         </button>
-        <button onClick={() => snoozeBackupReminder(1)} className="text-muted">Plus tard</button>
+        <button onClick={() => snoozeBackupReminder(1)} className="min-h-11 px-2 text-muted">Plus tard</button>
       </div>
     </section>
   );

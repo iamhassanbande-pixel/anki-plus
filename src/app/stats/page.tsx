@@ -100,7 +100,7 @@ export default function Stats() {
   const forecast = data.forecastCounts.map((n, i) => ({ d: addDays(base, i), n }));
   const maxF = Math.max(1, ...forecast.map((x) => x.n));
 
-  const COMP_STYLE: Record<string, string> = { nouvelles: "bg-muted/60", apprentissage: "bg-rate-hard text-on-rate", jeunes: "bg-info", mûres: "bg-rate-good text-on-rate" };
+  const COMP_STYLE: Record<string, string> = { nouvelles: "bg-muted/60", apprentissage: "bg-warn", jeunes: "bg-info", mûres: "bg-ok" };
 
   // Calendrier d'activité : colonnes = semaines (lundi→dimanche), la dernière contient aujourd'hui.
   const monday = addDays(base, -((base.getDay() + 6) % 7));
@@ -206,7 +206,7 @@ export default function Stats() {
                   <div
                     key={dayKey(d)}
                     title={`${d.toLocaleDateString("fr-FR")} : ${n}`}
-                    className={`aspect-square rounded-sm ${future ? "opacity-0" : n ? "bg-rate-easy text-on-rate" : "bg-border"}`}
+                    className={`aspect-square rounded-sm ${future ? "opacity-0" : n ? "bg-accent" : "bg-border"}`}
                     style={n ? { opacity: 0.25 + 0.75 * (n / maxH) } : undefined}
                   />
                 );

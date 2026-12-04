@@ -592,7 +592,7 @@ function ReviewInner() {
       </header>
       {mode === "daily" && budgetMs > 0 && (
         <div className="h-1 overflow-hidden rounded-full bg-border">
-          <div className={`h-full ${timeUp ? "bg-rate-hard text-on-rate" : "bg-rate-easy text-on-rate"}`} style={{ width: `${Math.min(100, (spentMs / budgetMs) * 100)}%` }} />
+          <div className={`h-full ${timeUp ? "bg-warn" : "bg-accent"}`} style={{ width: `${Math.min(100, (spentMs / budgetMs) * 100)}%` }} />
         </div>
       )}
       {timeUp && <p className="mt-2 rounded-lg bg-warn/15 px-3 py-1.5 text-center text-sm text-warn">Temps écoulé : termine cette carte, la session s’arrêtera ensuite.</p>}
