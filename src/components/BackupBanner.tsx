@@ -1,14 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { useLiveQuery } from "dexie-react-hooks";
-import { db } from "@/lib/db";
-import { backupReminder, downloadBackup, loadBackupInfo, snoozeBackupReminder } from "@/lib/transfer";
+import { backupReminder, downloadBackup, snoozeBackupReminder } from "@/lib/transfer";
 
-/** Rappel de sauvegarde tant que les données n'existent que sur cet appareil. */
-export function BackupBanner() {
+/** Rappel de sauvegarde tant que les données n'existent que sur cet appareil. Calculé avec le reste de l'accueil : il n'apparaît pas après coup. */
+export function BackupBanner({ reminder }: { reminder: ReturnType<typeof backupReminder> }) {
   const [busy, setBusy] = useState(false);
-  const reminder = useLiveQuery(async () => backupReminder(await loadBackupInfo(), await db.notes.count()), []);
   if (!reminder) return null;
 
   return (

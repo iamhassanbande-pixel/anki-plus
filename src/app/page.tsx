@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db, duplicateDeckGroups, ensureDeckPath, mergeDuplicateDecks, SEP } from "@/lib/db";
+import { backupReminder, loadBackupInfo } from "@/lib/transfer";
 import { effectiveExams, examCountdown, nextExam, parseExamDate, daysToExam } from "@/lib/exams";
 import { effectiveRetention } from "@/lib/retention";
 import { buildTree, visibleRows } from "@/lib/folders";
@@ -132,6 +133,7 @@ export default function Home() {
       ambient: settings.ambient,
       nextExam: nextExam(decks, now.getTime()),
       duplicates: duplicateDeckGroups(decks).length,
+      reminder: backupReminder(await loadBackupInfo(), await db.notes.count()),
       remainingMs,
       budgetMs,
       spentMs: daily.spentMs,
@@ -258,7 +260,7 @@ export default function Home() {
         )}
       </section>
 
-      <BackupBanner />
+      <BackupBanner reminder={data.reminder} />
       <SyncStaleBanner />
 
       {data.duplicates > 0 && (

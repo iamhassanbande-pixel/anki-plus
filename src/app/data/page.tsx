@@ -13,12 +13,12 @@ export default function Data() {
   const [mathematica, setMathematica] = useState(false);
 
   const backup = useLiveQuery(loadBackupInfo, []);
-  const [storage, setStorage] = useState<{ persisted: boolean; usedMb: number } | null>(null);
+  const [storage, setStorage] = useState<{ persisted: boolean; usedMb: number } | null | undefined>(undefined); // undefined : lecture en cours ; null : indisponible
 
   useEffect(() => {
-    if (!navigator.storage) return;
-    Promise.all([navigator.storage.persisted?.() ?? false, navigator.storage.estimate?.() ?? {}]).then(([persisted, est]) =>
-      setStorage({ persisted, usedMb: Math.round(((est as StorageEstimate).usage ?? 0) / 1e5) / 10 }),
+    const s = navigator.storage;
+    Promise.all([s?.persisted?.() ?? false, s?.estimate?.() ?? {}]).then(([persisted, est]) =>
+      setStorage(s ? { persisted, usedMb: Math.round(((est as StorageEstimate).usage ?? 0) / 1e5) / 10 } : null),
     );
   }, []);
 
@@ -60,6 +60,9 @@ export default function Data() {
     setRows(null);
   }
 
+  // Tout ce qui est lu en local arrive d'un coup : sinon les blocs apparaissent un par un et repoussent ceux du dessous.
+  if (decks === undefined || backup === undefined || storage === undefined) return <p className="pt-10 text-center text-muted">Chargement…</p>;
+
   return (
     <div className="space-y-6">
       <h1 className="pt-2 text-title font-bold">Données</h1>
@@ -72,7 +75,7 @@ export default function Data() {
         </p>
         <p className="text-sm">
           Dernière sauvegarde :{" "}
-          <b>{backup === undefined ? "…" : backup.lastAt ? new Date(backup.lastAt).toLocaleString("fr-FR", { dateStyle: "long", timeStyle: "short" }) : "jamais"}</b>
+          <b>{backup.lastAt ? new Date(backup.lastAt).toLocaleString("fr-FR", { dateStyle: "long", timeStyle: "short" }) : "jamais"}</b>
         </p>
         <button onClick={download} className="btn w-full bg-accent">Sauvegarder</button>
         <label className="btn block w-full cursor-pointer btn-quiet text-center">
