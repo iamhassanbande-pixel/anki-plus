@@ -16,6 +16,7 @@ import { haptic } from "@/lib/haptics";
 import { playChime, primeAmbient, primeChime, resumeAmbient, setAmbientVolume, startAmbient, stopAmbient } from "@/lib/ambient";
 import { MathText } from "@/components/MathText";
 import { Celebration } from "@/components/Celebration";
+import { Icon } from "@/components/Icon";
 
 const EXTRA_MS = 5 * 60_000;
 /** Débordement toléré avant de considérer que la page défile (zone sûre en haut des iPhone à encoche, etc.). */
@@ -449,9 +450,9 @@ function ReviewInner() {
 
   if (phase === "already") {
     return (
-      <div className="pt-20 text-center">
-        <p className="text-5xl">✅</p>
-        <h1 className="mt-4 text-2xl font-bold">Session du jour terminée</h1>
+      <div className="review-screen pt-20 text-center">
+        <div className="mx-auto grid size-20 place-items-center rounded-full bg-accent/10 text-accent"><Icon name="check" size={40} /></div>
+        <h1 className="mt-5 text-title font-bold">Session du jour terminée</h1>
         <p className="mt-1 text-muted">Tu as déjà fait tes {clock(budgetMs).split(":")[0]} minutes aujourd’hui.</p>
         <div className="mt-6 flex flex-col items-center gap-3">
           <button
@@ -465,8 +466,8 @@ function ReviewInner() {
           >
             +5 minutes
           </button>
-          <Link href="/review?mode=focus" className="text-sm text-accent underline">S’entraîner sur mes points faibles</Link>
-          <Link href="/" className="text-sm text-muted">Retour</Link>
+          <Link href="/review?mode=focus" className="inline-flex min-h-11 items-center text-sm font-medium text-accent">S’entraîner sur mes points faibles</Link>
+          <Link href="/" className="inline-flex min-h-11 items-center text-sm text-muted">Retour</Link>
         </div>
       </div>
     );
@@ -477,9 +478,11 @@ function ReviewInner() {
     const left = leftDue;
     const rate = s.done ? Math.round((s.correct / s.done) * 100) : 0;
     return (
-      <div className="pt-20 text-center">
-        <p className={`text-5xl ${phase === "done" ? "pop-in" : ""}`}>{phase === "done" ? "🎉" : "💪"}</p>
-        <h1 className="mt-4 text-2xl font-bold">
+      <div className="review-screen pt-20 text-center">
+        <div className={`mx-auto grid size-20 place-items-center rounded-full bg-accent/10 text-accent ${phase === "done" ? "pop-in" : ""}`}>
+          <Icon name={phase === "done" ? "sparkle" : "check"} size={40} />
+        </div>
+        <h1 className="mt-5 text-title font-bold">
           {phase === "checkpoint" ? `${s.done} cartes déjà !` : s.done > 0 ? (mini ? "Mini-session faite" : "Session terminée") : mode === "daily" ? "Rien à réviser" : "Aucune carte ici"}
         </h1>
         {mini && phase === "done" && s.done > 0 && <p className="mt-1 text-sm text-muted">Ta série est sauvée : tu peux t’arrêter là.</p>}
@@ -491,9 +494,9 @@ function ReviewInner() {
         )}
         {phase === "done" && mode === "daily" && celebrate && s.done > 0 && (
           <div className="mt-3 space-y-1">
-            <p className="pop-in text-lg font-semibold">🔥 {celebrate.streak} jour{celebrate.streak > 1 ? "s" : ""} de suite</p>
-            {celebrate.milestone && <p className="pop-in text-base font-semibold text-warn">🏆 Palier atteint : {celebrate.milestone} jours !</p>}
-            {celebrate.goalReached && <p className="pop-in text-base font-semibold text-ok">✅ Objectif de la semaine atteint</p>}
+            <p className="pop-in flex items-center justify-center gap-2 text-lg font-semibold"><Icon name="flame" className="text-warn" />{celebrate.streak} jour{celebrate.streak > 1 ? "s" : ""} de suite</p>
+            {celebrate.milestone && <p className="pop-in flex items-center justify-center gap-2 text-base font-semibold text-warn"><Icon name="trophy" size={20} />Palier atteint : {celebrate.milestone} jours !</p>}
+            {celebrate.goalReached && <p className="pop-in flex items-center justify-center gap-2 text-base font-semibold text-ok"><Icon name="check-circle" size={20} />Objectif de la semaine atteint</p>}
             <Celebration count={celebrate.milestone ? 40 : 16} />
           </div>
         )}
@@ -503,13 +506,13 @@ function ReviewInner() {
           {phase === "checkpoint" ? (
             <>
               <button onClick={advance} className="btn bg-accent px-8">Continuer</button>
-              <Link href="/" className="text-sm text-muted">Terminer</Link>
+              <Link href="/" className="inline-flex min-h-11 items-center text-sm text-muted">Terminer</Link>
             </>
           ) : (
             <>
-              <Link href="/" className="btn inline-block bg-accent px-8">Retour</Link>
-              {mini && <Link href="/review" className="text-sm text-accent underline">Continuer la session du jour</Link>}
-              {mode === "daily" && <Link href="/review?mode=focus" className="text-sm text-accent underline">S’entraîner sur mes points faibles</Link>}
+              <Link href="/" className="btn bg-accent px-8">Retour</Link>
+              {mini && <Link href="/review" className="inline-flex min-h-11 items-center text-sm font-medium text-accent">Continuer la session du jour</Link>}
+              {mode === "daily" && <Link href="/review?mode=focus" className="inline-flex min-h-11 items-center text-sm font-medium text-accent">S’entraîner sur mes points faibles</Link>}
             </>
           )}
         </div>
@@ -573,34 +576,34 @@ function ReviewInner() {
   const dragLabel = drag ? SWIPE_LABEL[directionGrade(drag.dx, drag.dy)] : null;
 
   return (
-    <div className="flex min-h-[calc(100dvh-8rem)] flex-col">
+    <div className="review-screen flex min-h-[calc(100dvh-max(1rem,env(safe-area-inset-top)))] flex-col">
       <header className="flex items-center justify-between text-sm text-muted">
-        <Link href="/" className="py-2">✕ Quitter</Link>
+        <Link href="/" className="-ml-2 inline-flex min-h-11 items-center gap-1.5 rounded-xl px-2"><Icon name="x" size={18} />Quitter</Link>
         {mode === "daily" ? (
           <span className={`text-base font-semibold tabular-nums ${timeUp ? "text-warn" : ""}`}>{clock(remainingMs)}</span>
         ) : (
-          <span className="rounded-full bg-border px-2 py-0.5 text-xs">Entraînement · {doneCount}</span>
+          <span className="rounded-full bg-raised px-2.5 py-1 text-xs font-medium tabular-nums">Entraînement · {doneCount}</span>
         )}
-        <span className="flex items-center gap-4">
+        <span className="-mr-2 flex items-center">
           {mode === "daily" && cfg.ambient && (
-            <button onClick={() => { setMuted((m) => !m); primeAmbient(); }} className="py-2" aria-label={muted ? "Remettre la pluie" : "Couper la pluie"}>{muted ? "🔇" : "🌧️"}</button>
+            <button onClick={() => { setMuted((m) => !m); primeAmbient(); }} className="grid size-11 place-items-center" aria-label={muted ? "Remettre la pluie" : "Couper la pluie"} aria-pressed={!muted}><Icon name="rain" size={20} className={muted ? "opacity-40" : ""} /></button>
           )}
-          {mode === "daily" && <button onClick={() => setPaused(true)} className="py-2" aria-label="Pause">⏸</button>}
-          {canUndo && <button onClick={undo} disabled={busy} className="py-2 text-accent">↶</button>}
-          <Link href={`/edit?id=${note.id}`} className="py-2" aria-label="Modifier la carte">✎</Link>
+          {mode === "daily" && <button onClick={() => setPaused(true)} className="grid size-11 place-items-center" aria-label="Pause"><Icon name="pause" size={20} /></button>}
+          {canUndo && <button onClick={undo} disabled={busy} className="grid size-11 place-items-center text-accent" aria-label="Annuler la dernière réponse"><Icon name="undo" size={20} /></button>}
+          <Link href={`/edit?id=${note.id}`} className="grid size-11 place-items-center" aria-label="Modifier la carte"><Icon name="pen" size={20} /></Link>
         </span>
       </header>
       {mode === "daily" && budgetMs > 0 && (
-        <div className="h-1 overflow-hidden rounded-full bg-border">
+        <div className="h-1.5 overflow-hidden rounded-full bg-raised">
           <div className={`h-full ${timeUp ? "bg-warn" : "bg-accent"}`} style={{ width: `${Math.min(100, (spentMs / budgetMs) * 100)}%` }} />
         </div>
       )}
-      {timeUp && <p className="mt-2 rounded-lg bg-warn/15 px-3 py-1.5 text-center text-sm text-warn">Temps écoulé : termine cette carte, la session s’arrêtera ensuite.</p>}
-      {notice && !timeUp && doneCount === 0 && <p className="mt-2 rounded-lg bg-warn/15 px-3 py-1.5 text-center text-sm text-warn">{notice}</p>}
+      {timeUp && <p className="mt-2 rounded-xl border border-warn/40 bg-card px-3 py-2 text-center text-footnote text-warn">Temps écoulé : termine cette carte, la session s’arrêtera ensuite.</p>}
+      {notice && !timeUp && doneCount === 0 && <p className="mt-2 rounded-xl border border-warn/40 bg-card px-3 py-2 text-center text-footnote text-warn">{notice}</p>}
 
       {paused ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-4">
-          <p className="text-5xl">⏸</p>
+          <div className="grid size-20 place-items-center rounded-full bg-raised text-muted"><Icon name="pause" size={36} /></div>
           <p className="text-muted">Chrono en pause</p>
           <button onClick={() => setPaused(false)} className="btn bg-accent px-10">Reprendre</button>
         </div>
@@ -615,11 +618,11 @@ function ReviewInner() {
             onPointerUp={(e) => endDrag(e, true)}
             onPointerCancel={(e) => endDrag(e, false)}
           >
-            <p className="text-center text-xs text-muted">{item.deckName.replaceAll(SEP, " › ")}</p>
+            <p className="mx-2 text-center text-footnote text-muted">{item.deckName.replaceAll(SEP, " › ")}</p>
             {isLeech(card) && (
-              <div className="flex items-center justify-between gap-3 rounded-xl border border-bad/60 bg-bad/10 px-3 py-2 text-sm text-bad">
-                <span>🩸 Carte rebelle : {card.fsrs.lapses} oublis. Reformule-la ou mets-la de côté.</span>
-                <span className="flex shrink-0 gap-3">
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-bad/40 bg-card px-3 py-2 text-footnote text-bad">
+                <span className="flex items-start gap-2"><Icon name="alert" size={16} className="mt-0.5 shrink-0" />Carte rebelle : {card.fsrs.lapses} oublis. Reformule-la ou mets-la de côté.</span>
+                <span className="flex shrink-0 flex-col gap-1">
                   <Link href={`/edit?id=${note.id}`} className="font-medium underline">Modifier</Link>
                   <Link href={`/add?from=${note.id}`} className="font-medium underline">Couper en deux</Link>
                   <button onClick={suspendCurrent} disabled={busy} className="font-medium underline">Suspendre</button>
@@ -627,8 +630,8 @@ function ReviewInner() {
               </div>
             )}
             {revealed && isStruggling(card) && (
-              <div className="rounded-xl border border-warn/60 bg-warn/10 px-3 py-2 text-sm text-warn">
-                <p>⚠️ Ratée {card.fsrs.lapses} fois. Une carte qu’on rate souvent est souvent trop chargée : une seule idée par carte.</p>
+              <div className="rounded-xl border border-warn/40 bg-card px-3 py-2 text-footnote text-warn">
+                <p className="flex items-start gap-2"><Icon name="alert" size={16} className="mt-0.5 shrink-0" />Ratée {card.fsrs.lapses} fois. Une carte qu’on rate souvent est souvent trop chargée : une seule idée par carte.</p>
                 <p className="mt-1 flex gap-4">
                   <Link href={`/edit?id=${note.id}`} className="font-medium underline">Reformuler</Link>
                   <Link href={`/add?from=${note.id}`} className="font-medium underline">Couper en deux</Link>
@@ -647,7 +650,7 @@ function ReviewInner() {
                 {dragLabel.arrow} {dragLabel.text}
               </span>
             )}
-            <div className="rounded-2xl border border-border bg-card p-5 text-xl leading-relaxed">
+            <div className="surface rounded-2xl bg-linear-to-br from-card to-raised p-6 text-xl font-semibold leading-relaxed tracking-tight">
               {cloze ? <MathText text={note.front} mathematica={m} active={card.ord} reveal={revealed} /> : <MathText text={question} mathematica={m} />}
             </div>
 
@@ -661,12 +664,12 @@ function ReviewInner() {
             {revealed && (
               <>
                 {isTyped && (
-                  <p className={`rounded-xl px-4 py-2 text-center ${ok ? "bg-ok/15 text-ok" : "bg-bad/15 text-bad"}`}>
+                  <p className={`rounded-xl px-4 py-2.5 text-center font-medium ${ok ? "bg-ok/15 text-ok" : "bg-bad/15 text-bad"}`}>
                     {ok ? "✓ Correct" : `✗ Ta réponse : ${typed || "(vide)"}`}
                   </p>
                 )}
                 {(cloze ? note.back : true) && (
-                  <div className="rounded-2xl border border-border bg-card p-5 text-xl leading-relaxed">
+                  <div className="surface rounded-2xl bg-linear-to-br from-card to-raised p-6 text-xl leading-relaxed">
                     <MathText text={cloze ? note.back : answer || "—"} mathematica={m} />
                   </div>
                 )}
@@ -674,11 +677,11 @@ function ReviewInner() {
             )}
             </div>
             {revealed && cfg.swipeGrading && !hintSeen && (
-              <p className="text-center text-sm text-muted">
+              <p className="text-center text-footnote text-muted">
                 Glisse la carte : ← à revoir · → bon{canVertical ? " · ↑ facile · ↓ difficile" : ""}
               </p>
             )}
-            {note.tags.length > 0 && <p className="text-center text-xs text-muted">{note.tags.map((t) => `#${t}`).join("  ")}</p>}
+            {note.tags.length > 0 && <p className="text-center text-footnote text-muted">{note.tags.map((t) => `#${t}`).join("  ")}</p>}
           </div>
 
           <div className="pb-[max(1rem,env(safe-area-inset-bottom))]">
@@ -686,17 +689,17 @@ function ReviewInner() {
               !isTyped &&
               (askConf ? (
                 <div className="grid grid-cols-2 gap-2.5">
-                  <button onClick={() => revealWith("sure")} className="btn min-h-[4.5rem] bg-ok py-5 text-lg">🙂 Je sais</button>
-                  <button onClick={() => revealWith("unsure")} className="btn min-h-[4.5rem] bg-warn py-5 text-lg">🤔 Pas sûr</button>
+                  <button onClick={() => revealWith("sure")} className="btn min-h-[4.5rem] gap-2 rounded-2xl bg-ok py-5 text-lg"><Icon name="check-circle" size={22} />Je sais</button>
+                  <button onClick={() => revealWith("unsure")} className="btn min-h-[4.5rem] gap-2 rounded-2xl bg-warn py-5 text-lg"><Icon name="help" size={22} />Pas sûr</button>
                 </div>
               ) : (
-                <button onClick={reveal} className="btn min-h-[4.5rem] w-full bg-accent py-5 text-lg">Afficher la réponse</button>
+                <button onClick={reveal} className="btn min-h-[4.5rem] w-full rounded-2xl bg-accent py-5 text-lg">Afficher la réponse</button>
               ))
             ) : (
-              <div className="grid grid-cols-4 gap-2.5">
+              <div className="grid grid-cols-4 gap-2">
                 {GRADES.map(({ grade: g, label, style }) => (
-                  <button key={g} onClick={() => grade(g)} disabled={busy} className={`btn flex min-h-[4.5rem] flex-col items-center justify-center px-1 py-4 text-base ${style}`}>
-                    <span className="text-sm opacity-80">{intervals?.[g] ?? " "}</span>
+                  <button key={g} onClick={() => grade(g)} disabled={busy} className={`btn flex min-h-[5rem] flex-col items-center justify-center gap-0.5 rounded-2xl px-1 py-3 text-[0.9375rem] ${style}`}>
+                    <span className="text-xs font-medium tabular-nums opacity-80">{intervals?.[g] ?? " "}</span>
                     {label}
                   </button>
                 ))}

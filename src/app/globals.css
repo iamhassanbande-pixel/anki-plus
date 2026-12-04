@@ -180,6 +180,10 @@
     color: var(--muted);
     opacity: 0.8;
   }
+  /* L'écran de révision n'a pas de barre de navigation : on libère son espace du bas. */
+  main:has(.review-screen) {
+    padding-bottom: 0;
+  }
   /* Surface de base : carte et liste. */
   .surface {
     @apply rounded-2xl border border-border bg-card shadow-card;
