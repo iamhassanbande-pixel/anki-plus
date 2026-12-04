@@ -1,0 +1,9 @@
+{
+  // Cloudflare (Workers Builds) : héberge le site statique produit par `STATIC_EXPORT=1 npm run build` (dossier « out »).
+  "name": "anki-plus",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./out",
+    "not_found_handling": "404-page"
+  }
+}
