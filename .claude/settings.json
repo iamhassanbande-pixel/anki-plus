@@ -1,0 +1,20 @@
+{
+  "extraKnownMarketplaces": {
+    "emilkowalski": {
+      "source": {
+        "source": "github",
+        "repo": "emilkowalski/skills"
+      }
+    },
+    "ui-ux-pro-max-skill": {
+      "source": {
+        "source": "github",
+        "repo": "nextlevelbuilder/ui-ux-pro-max-skill"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "emil@emilkowalski": true,
+    "ui-ux-pro-max@ui-ux-pro-max-skill": true
+  }
+}
