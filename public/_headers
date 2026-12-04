@@ -1,0 +1,18 @@
+# Cloudflare Pages : en-têtes des fichiers statiques (ignoré par Vercel).
+/_next/static/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/version.json
+  Cache-Control: no-store, max-age=0
+
+/sw.js
+  Cache-Control: no-cache
+
+/icon
+  Content-Type: image/png
+
+/apple-icon
+  Content-Type: image/png
+
+/manifest.webmanifest
+  Content-Type: application/manifest+json
