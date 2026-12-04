@@ -55,7 +55,7 @@ export function FolderActions({ node, paths, retention, onExpand, onClose }: { n
     if (confirm(`Supprimer « ${pretty(node.path)} », ses sous-dossiers et ${count} carte(s) ?`)) await run(() => deleteFolder(node.path));
   }
 
-  const link = "inline-flex min-h-10 items-center gap-1.5 rounded-full bg-raised px-3.5 text-accent";
+  const link = "inline-flex min-h-11 items-center gap-1.5 rounded-full bg-raised px-3.5 text-accent";
   const target = dest ?? (moveOptions[0] ?? "");
   const mergeTarget = mergeInto ?? (mergeOptions[0] ?? "");
 
@@ -70,7 +70,7 @@ export function FolderActions({ node, paths, retention, onExpand, onClose }: { n
         {node.deck && <button onClick={() => setPanel(panel === "retention" ? null : "retention")} className={link}><Icon name="target" size={16} />Rétention</button>}
         {node.deck && <button onClick={() => setPanel(panel === "move" ? null : "move")} className={link}>Déplacer</button>}
         {node.deck && <button onClick={() => setPanel(panel === "merge" ? null : "merge")} className={link}>Fusionner dans…</button>}
-        <button onClick={remove} className="ml-auto inline-flex min-h-10 items-center rounded-full px-3.5 text-bad">Supprimer</button>
+        <button onClick={remove} className="ml-auto inline-flex min-h-11 items-center rounded-full px-3.5 text-bad">Supprimer</button>
       </div>
 
       {panel === "exam" && node.deck && (

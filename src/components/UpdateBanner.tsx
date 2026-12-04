@@ -52,10 +52,10 @@ export function UpdateBanner() {
     <div className="fixed inset-x-0 top-0 z-50 flex justify-center px-3 pt-[max(0.5rem,env(safe-area-inset-top))]">
       <div role="status" className="flex w-full max-w-xl items-center gap-3 rounded-2xl bg-accent px-4 py-3 text-sm text-on-solid shadow-float">
         <span className="flex-1 font-medium">Nouvelle version disponible</span>
-        <button onClick={update} disabled={busy} className="min-h-9 rounded-lg bg-on-solid px-3 font-semibold text-accent disabled:opacity-60">
+        <button onClick={update} disabled={busy} className="min-h-11 rounded-lg bg-on-solid px-3 font-semibold text-accent disabled:opacity-60">
           {busy ? "…" : "Mettre à jour"}
         </button>
-        <button onClick={() => setDismissed(available)} aria-label="Plus tard" className="grid size-9 place-items-center text-on-solid/80"><Icon name="x" size={18} /></button>
+        <button onClick={() => setDismissed(available)} aria-label="Plus tard" className="grid size-11 place-items-center text-on-solid/80"><Icon name="x" size={18} /></button>
       </div>
     </div>
   );
