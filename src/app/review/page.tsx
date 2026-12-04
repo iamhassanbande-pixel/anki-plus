@@ -6,7 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { Rating, type Grade } from "ts-fsrs";
 import { db, deckFamily, SEP, setNoteSuspended, type CardRec, type Confidence } from "@/lib/db";
 import { GRADES, previewIntervals, reviewCard, startOfDay, State, undoReview } from "@/lib/scheduler";
-import { isLeech, isStruggling, medianCardMs, pickDaily, pickFocus, planStats, subjectOf, type Cand, type DailyState, type FocusState } from "@/lib/session";
+import { isLeech, isStruggling, medianCardMs, PROBE_MAX, pickDaily, pickFocus, planStats, subjectOf, type Cand, type DailyState, type FocusState } from "@/lib/session";
 import { effectiveExams, examActive, examUrgency } from "@/lib/exams";
 import { effectiveRetention } from "@/lib/retention";
 import { dateKey, loadDaily, loadSettings, saveDaily, type Settings } from "@/lib/settings";
@@ -225,6 +225,9 @@ function ReviewInner() {
           retention: settings.retention,
           picked: 0,
           examPicked: 0,
+          // Pas de contrôle en mini-session : ces quelques minutes sont pour les cartes qui comptent aujourd'hui.
+          probeQuota: mini ? 0 : Math.min(PROBE_MAX, Math.max(0, Math.round(settings.probes))),
+          probesShown: 0,
           examUrgency: Math.max(0, ...pool.map((c) => (c.examAt === undefined ? 0 : examUrgency(c.examAt, Date.now())))),
         },
         focus: { now: Date.now(), ratio: settings.focusRatio, seen: new Set(), buried: new Set(), recentIds: [], retention: settings.retention },
@@ -338,14 +341,15 @@ function ReviewInner() {
       let updated: CardRec = item.card;
       let reviewId: string | undefined;
       if (e.mode === "daily" || e.settings.focusUpdatesSchedule) {
-        ({ card: updated, reviewId } = await reviewCard(item.card, g, Date.now() - shownAt.current, e.retentionByDeck.get(item.card.deckId) ?? e.settings.retention, confRef.current));
+        ({ card: updated, reviewId } = await reviewCard(item.card, g, Date.now() - shownAt.current, e.retentionByDeck.get(item.card.deckId) ?? e.settings.retention, confRef.current, { probe: item.probe }));
       }
       const idx = e.pool.findIndex((c) => c.card.id === item.card.id);
-      if (idx >= 0) e.pool[idx] = { ...item, card: updated };
+      if (idx >= 0) e.pool[idx] = { ...item, probe: undefined, card: updated }; // le drapeau ne reste pas dans le pool
 
       if (e.mode === "daily") {
         e.daily.buried.add(item.note.id);
         e.daily.picked = (e.daily.picked ?? 0) + 1;
+        if (item.probe) e.daily.probesShown = (e.daily.probesShown ?? 0) + 1;
         if (examActive(item.examAt, Date.now())) e.daily.examPicked = (e.daily.examPicked ?? 0) + 1;
         e.daily.recentSubjects = [...e.daily.recentSubjects, item.subject].slice(-6);
         if (wasNew) {
@@ -398,10 +402,11 @@ function ReviewInner() {
     setBusy(true);
     if (l.reviewId !== undefined) await undoReview(l.prev.card, l.reviewId);
     const idx = e.pool.findIndex((c) => c.card.id === l.prev.card.id);
-    if (idx >= 0) e.pool[idx] = l.prev;
+    if (idx >= 0) e.pool[idx] = { ...l.prev, probe: undefined };
     if (e.mode === "daily") {
       e.daily.buried.delete(l.prev.note.id);
       e.daily.picked = Math.max(0, (e.daily.picked ?? 1) - 1);
+      if (l.prev.probe) e.daily.probesShown = Math.max(0, (e.daily.probesShown ?? 1) - 1);
       if (examActive(l.prev.examAt, Date.now())) e.daily.examPicked = Math.max(0, (e.daily.examPicked ?? 1) - 1);
       e.daily.recentSubjects.pop();
       if (l.wasNew) {
@@ -619,6 +624,7 @@ function ReviewInner() {
             onPointerCancel={(e) => endDrag(e, false)}
           >
             <p className="mx-2 text-center text-footnote text-muted">{item.deckName.replaceAll(SEP, " › ")}</p>
+            {item.probe && <p className="mx-2 text-center text-footnote text-info">Contrôle : cette carte n’était pas prévue aujourd’hui, elle sert à mesurer ta mémoire.</p>}
             {isLeech(card) && (
               <div className="flex items-center justify-between gap-3 rounded-xl border border-bad/40 bg-card px-3 py-2 text-footnote text-bad">
                 <span className="flex items-start gap-2"><Icon name="alert" size={16} className="mt-0.5 shrink-0" />Carte rebelle : {card.fsrs.lapses} oublis. Reformule-la ou mets-la de côté.</span>

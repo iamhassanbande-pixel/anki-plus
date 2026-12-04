@@ -6,6 +6,7 @@ import { DEFAULT_SETTINGS, loadSettings, saveSettings, type Settings } from "@/l
 import { FsrsOptimizer } from "@/components/FsrsOptimizer";
 import { AmbientTest } from "@/components/AmbientTest";
 import { VersionInfo } from "@/components/VersionInfo";
+import { PROBE_MAX } from "@/lib/session";
 
 function Row({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
@@ -57,6 +58,9 @@ export default function SettingsPage() {
       </Row>
       <Row label="Nouvelles cartes / jour" hint="Réparties entre les matières et introduites au fil de la session. Suspendues automatiquement si tu as trop de retard.">
         <input type="number" inputMode="numeric" min={0} max={200} value={s.newPerDay} onChange={(e) => update({ newPerDay: num(e.target.value, 0, 200, DEFAULT_SETTINGS.newPerDay) })} className="field w-20 text-center" />
+      </Row>
+      <Row label="Cartes de contrôle / session" hint="Quelques cartes déjà apprises, pas encore dues, tirées au hasard dans la session du jour. Elles mesurent ton oubli réel sans le biais du planning (page Statistiques) : quelques minutes de plus, pour savoir si la méthode marche. 0 : aucune.">
+        <input type="number" inputMode="numeric" min={0} max={PROBE_MAX} value={s.probes} onChange={(e) => update({ probes: num(e.target.value, 0, PROBE_MAX, DEFAULT_SETTINGS.probes) })} className="field w-20 text-center" />
       </Row>
       <Row
         label={`Rétention visée : ${Math.round(s.retention * 100)} %`}

@@ -24,6 +24,8 @@ export interface Cand {
   subject: string;
   /** Début du jour J de l'examen qui concerne cette carte (dossier ou parent), s'il y en a un à venir. */
   examAt?: number;
+  /** Carte de contrôle servie hors planning (posée par pickDaily sur la copie renvoyée, jamais dans le pool). */
+  probe?: boolean;
 }
 
 const natural = (a: string, b: string) => a.localeCompare(b, "fr", { numeric: true });
@@ -81,20 +83,53 @@ export interface DailyState {
   examPicked?: number;
   /** Urgence de l'examen le plus proche (0–1) : fixe le plafond. */
   examUrgency?: number;
+  /** Cartes de contrôle voulues dans la session (0 : aucune) et déjà servies. */
+  probeQuota?: number;
+  probesShown?: number;
 }
+
+// ---------- cartes de contrôle ----------
+// Quelques cartes déjà apprises, pas dues, tirées au hasard : leur réussite mesure l'oubli réel sans le biais du planning
+// (qui ne montre une carte qu'au moment où l'on risque de l'oublier). Elles comptent comme des révisions normales.
+
+/** Première carte de contrôle possible : après ce nombre de cartes servies (une session qui débute n'en contient pas). */
+export const PROBE_START = 4;
+/** Ensuite, une carte de contrôle toutes les PROBE_EVERY cartes, jusqu'au quota. */
+export const PROBE_EVERY = 7;
+/** Une carte vue il y a moins longtemps est trop fraîche pour apprendre quelque chose de l'oubli. */
+export const PROBE_MIN_DAYS = 3;
+export const PROBE_DEFAULT = 3;
+export const PROBE_MAX = 10;
+
+const probeTurn = (st: DailyState) => {
+  const picked = st.picked ?? 0;
+  return (st.probesShown ?? 0) < (st.probeQuota ?? 0) && picked >= PROBE_START && (picked - PROBE_START) % PROBE_EVERY === 0;
+};
 
 /** Part de la session après laquelle toutes les nouvelles cartes du jour doivent avoir été introduites. */
 const NEW_DEADLINE = 0.7;
 /** Parmi les K révisions les plus urgentes, on cherche une matière différente des deux précédentes. */
 const INTERLEAVE_WINDOW = 6;
 
-export function pickDaily(pool: Cand[], st: DailyState): Cand | null {
+export function pickDaily(pool: Cand[], st: DailyState, rng: () => number = Math.random): Cand | null {
   const now = new Date(st.now);
   const eligible = (c: Cand) => !st.buried.has(c.note.id) || isLearning(c.card);
 
   const learning = pool.filter((c) => isLearning(c.card) && eligible(c));
   const due = learning.filter((c) => c.card.due.getTime() <= st.now);
   if (due.length) return due.reduce((a, b) => (b.card.due < a.card.due ? b : a));
+
+  if (probeTurn(st)) {
+    const probes = pool.filter(
+      (c) =>
+        c.card.fsrs.state === State.Review &&
+        eligible(c) &&
+        c.card.due.getTime() > st.now &&
+        c.card.fsrs.last_review &&
+        st.now - new Date(c.card.fsrs.last_review).getTime() >= PROBE_MIN_DAYS * 86_400_000,
+    );
+    if (probes.length) return { ...probes[Math.floor(rng() * probes.length)], probe: true };
+  }
 
   // Plafond : si les cartes d'examen ont déjà pris trop de place, ce choix-ci n'en tient pas compte.
   const picked = st.picked ?? 0;

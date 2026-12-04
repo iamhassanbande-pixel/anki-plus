@@ -15,6 +15,8 @@ export interface Settings {
   newPerDay: number;
   /** Probabilité visée de se souvenir d'une carte le jour de sa révision (0.80–0.97). */
   retention: number;
+  /** Cartes de contrôle par session du jour : cartes déjà apprises, pas dues, tirées au hasard pour mesurer l'oubli réel (0 : aucune). */
+  probes: number;
   /** Entraînement par dossier : part de cartes « points faibles ». */
   focusRatio: number;
   /** Entraînement par dossier : cartes par série avant le point d'étape. */
@@ -44,6 +46,7 @@ export const DEFAULT_SETTINGS: Settings = {
   miniMinutes: 3,
   newPerDay: 10,
   retention: 0.9,
+  probes: 3,
   focusRatio: 0.8,
   focusBatch: 20,
   focusUpdatesSchedule: true,
