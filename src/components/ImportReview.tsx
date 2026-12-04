@@ -111,18 +111,18 @@ export function ImportReview({
 
       <p className="text-sm">
         <b>{items.length}</b> carte{items.length > 1 ? "s" : ""} détectée{items.length > 1 ? "s" : ""} · {folders.size} dossier{folders.size > 1 ? "s" : ""}
-        {withFormulaIssues > 0 && <span className="text-orange-600"> · ⚠ {withFormulaIssues} avec formule à vérifier</span>}
+        {withFormulaIssues > 0 && <span className="text-warn"> · ⚠ {withFormulaIssues} avec formule à vérifier</span>}
       </p>
       {notice}
-      {missingPath && <p className="text-sm text-red-600">Indique un dossier de destination.</p>}
+      {missingPath && <p className="text-sm text-bad">Indique un dossier de destination.</p>}
       {blocked.length > 0 && !missingPath && (
-        <p className="text-sm text-red-600">
+        <p className="text-sm text-bad">
           {blocked.length} ligne{blocked.length > 1 ? "s" : ""} impossible{blocked.length > 1 ? "s" : ""} à importer (la première : {blocked[0].it.label}, {blocked[0].issue}).
         </p>
       )}
 
       {rows.slice(0, PREVIEW_LIMIT).map((r) => (
-        <div key={r.it.key} className={`rounded-xl border bg-card p-3 text-sm ${r.formulas.length || r.issue ? "border-orange-500" : "border-border"} ${skipDuplicates && r.duplicate ? "opacity-50" : ""}`}>
+        <div key={r.it.key} className={`rounded-xl border bg-card p-3 text-sm ${r.formulas.length || r.issue ? "border-warn" : "border-border"} ${skipDuplicates && r.duplicate ? "opacity-50" : ""}`}>
           <p className="mb-1 text-xs text-muted">
             {r.it.label} · {r.it.path ? r.it.path.replaceAll(SEP, " › ") : "—"}
             {r.duplicate && " · doublon"}
@@ -130,13 +130,13 @@ export function ImportReview({
           </p>
           <MathText text={r.it.front} mathematica={mathematica} />
           {r.it.back && <MathText text={r.it.back} mathematica={mathematica} className="mt-1 border-t border-border pt-1 text-muted" />}
-          {r.it.tags && r.it.tags.length > 0 && <p className="mt-1 text-xs text-sky-600">{r.it.tags.map((t) => `#${t}`).join(" ")}</p>}
-          {r.formulas.map((f, k) => <p key={k} className="mt-1 text-xs text-orange-600">⚠ <code>{f.src}</code> : {f.message}</p>)}
+          {r.it.tags && r.it.tags.length > 0 && <p className="mt-1 text-xs text-accent">{r.it.tags.map((t) => `#${t}`).join(" ")}</p>}
+          {r.formulas.map((f, k) => <p key={k} className="mt-1 text-xs text-warn">⚠ <code>{f.src}</code> : {f.message}</p>)}
         </div>
       ))}
       {rows.length > PREVIEW_LIMIT && <p className="text-center text-sm text-muted">… et {rows.length - PREVIEW_LIMIT} autres cartes (non affichées, mais importées).</p>}
 
-      <button onClick={run} disabled={progress !== null || toImport.length === 0 || missingPath} className="btn w-full bg-sky-600 disabled:opacity-40">
+      <button onClick={run} disabled={progress !== null || toImport.length === 0 || missingPath} className="btn w-full bg-accent disabled:opacity-40">
         {progress !== null ? `Import… ${progress}/${toImport.length}` : `Importer ${toImport.length} carte${toImport.length > 1 ? "s" : ""}`}
       </button>
     </section>

@@ -21,7 +21,7 @@ export function Nav() {
           const active = t.href === "/" ? path === "/" : path.startsWith(t.href);
           return (
             <li key={t.href} className="flex-1">
-              <Link href={t.href} className={`flex flex-col items-center gap-0.5 py-2.5 text-xs ${active ? "font-semibold text-sky-600" : "text-muted"}`}>
+              <Link href={t.href} className={`flex flex-col items-center gap-0.5 py-2.5 text-xs ${active ? "font-semibold text-accent" : "text-muted"}`}>
                 <span className="text-xl leading-none">{t.icon}</span>
                 {t.label}
               </Link>

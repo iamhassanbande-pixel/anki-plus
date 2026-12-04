@@ -16,6 +16,11 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
+  // Barre d'état et fond de l'app installée : les mêmes que --background (clair / sombre).
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#edf0f6" },
+    { media: "(prefers-color-scheme: dark)", color: "#0b1020" },
+  ],
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

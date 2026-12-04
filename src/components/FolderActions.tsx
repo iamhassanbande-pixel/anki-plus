@@ -54,7 +54,7 @@ export function FolderActions({ node, paths, retention, onExpand, onClose }: { n
     if (confirm(`Supprimer « ${pretty(node.path)} », ses sous-dossiers et ${count} carte(s) ?`)) await run(() => deleteFolder(node.path));
   }
 
-  const link = "text-sky-600";
+  const link = "text-accent";
   const target = dest ?? (moveOptions[0] ?? "");
   const mergeTarget = mergeInto ?? (mergeOptions[0] ?? "");
 
@@ -69,7 +69,7 @@ export function FolderActions({ node, paths, retention, onExpand, onClose }: { n
         {node.deck && <button onClick={() => setPanel(panel === "retention" ? null : "retention")} className={link}>🎯 Rétention</button>}
         {node.deck && <button onClick={() => setPanel(panel === "move" ? null : "move")} className={link}>Déplacer</button>}
         {node.deck && <button onClick={() => setPanel(panel === "merge" ? null : "merge")} className={link}>Fusionner dans…</button>}
-        <button onClick={remove} className="ml-auto text-red-600">Supprimer</button>
+        <button onClick={remove} className="ml-auto text-bad">Supprimer</button>
       </div>
 
       {panel === "exam" && node.deck && (
@@ -82,7 +82,7 @@ export function FolderActions({ node, paths, retention, onExpand, onClose }: { n
             <button
               disabled={!parseExamDate(date)}
               onClick={() => run(() => setExamDate(node.deck!.id, date))}
-              className="btn bg-sky-600 px-4 py-2 text-sm disabled:opacity-40"
+              className="btn bg-accent px-4 py-2 text-sm disabled:opacity-40"
             >
               Enregistrer
             </button>
@@ -90,7 +90,7 @@ export function FolderActions({ node, paths, retention, onExpand, onClose }: { n
           {currentExam !== null && (
             <p className="flex items-center justify-between">
               <span className="text-muted">Actuellement : {node.deck.examDate} ({examCountdown(currentExam)})</span>
-              <button onClick={() => run(() => setExamDate(node.deck!.id, null))} className="text-red-600">Effacer</button>
+              <button onClick={() => run(() => setExamDate(node.deck!.id, null))} className="text-bad">Effacer</button>
             </p>
           )}
           <button onClick={() => setDate(toExamDate(Date.now() + 7 * 86_400_000))} className="text-muted underline">Dans une semaine</button>
@@ -107,9 +107,9 @@ export function FolderActions({ node, paths, retention, onExpand, onClose }: { n
             <span className="w-12 text-right font-semibold">{ret} %</span>
           </div>
           <div className="flex items-center justify-between">
-            <button onClick={() => run(() => setDeckRetention(node.deck!.id, clampRetention(ret / 100)))} className="btn bg-sky-600 px-4 py-2 text-sm">Enregistrer</button>
+            <button onClick={() => run(() => setDeckRetention(node.deck!.id, clampRetention(ret / 100)))} className="btn bg-accent px-4 py-2 text-sm">Enregistrer</button>
             {node.deck.retention !== undefined && (
-              <button onClick={() => run(() => setDeckRetention(node.deck!.id, null))} className="text-red-600">Hériter du réglage général</button>
+              <button onClick={() => run(() => setDeckRetention(node.deck!.id, null))} className="text-bad">Hériter du réglage général</button>
             )}
           </div>
           <p className="text-xs text-muted">
@@ -125,7 +125,7 @@ export function FolderActions({ node, paths, retention, onExpand, onClose }: { n
             {parent && <option value="">(racine)</option>}
             {moveOptions.map((p) => <option key={p} value={p}>{pretty(p)}</option>)}
           </select>
-          <button onClick={() => run(() => moveFolder(node.path, target))} className="btn bg-sky-600 px-4 py-2 text-sm">Déplacer</button>
+          <button onClick={() => run(() => moveFolder(node.path, target))} className="btn bg-accent px-4 py-2 text-sm">Déplacer</button>
         </div>
       )}
 
@@ -143,7 +143,7 @@ export function FolderActions({ node, paths, retention, onExpand, onClose }: { n
               </select>
               <button
                 onClick={() => confirm(`Fusionner « ${pretty(node.path)} » dans « ${pretty(mergeTarget)} » ? Cette action est définitive.`) && run(() => mergeFolders(node.path, mergeTarget))}
-                className="btn bg-sky-600 px-4 py-2 text-sm"
+                className="btn bg-accent px-4 py-2 text-sm"
               >
                 Fusionner
               </button>
@@ -152,7 +152,7 @@ export function FolderActions({ node, paths, retention, onExpand, onClose }: { n
         </div>
       )}
 
-      {error && <p className="mt-2 text-red-600">{error}</p>}
+      {error && <p className="mt-2 text-bad">{error}</p>}
     </div>
   );
 }

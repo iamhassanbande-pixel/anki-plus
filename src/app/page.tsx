@@ -30,16 +30,16 @@ const minutes = (ms: number) => Math.max(0, Math.ceil(ms / 60000));
 /** « 26 cartes · 4 fragiles » + barre d'avancement : maîtrisées / jeunes / en apprentissage / nouvelles. */
 function FolderMeta({ s }: { s: Health }) {
   const seg = [
-    { n: s.mature, cls: "bg-green-600", label: "maîtrisées" },
-    { n: s.young, cls: "bg-sky-400", label: "jeunes" },
-    { n: s.learning, cls: "bg-orange-500", label: "en apprentissage" },
-    { n: s.fresh, cls: "bg-zinc-300 dark:bg-zinc-600", label: "nouvelles" },
+    { n: s.mature, cls: "bg-rate-good text-on-rate", label: "maîtrisées" },
+    { n: s.young, cls: "bg-info", label: "jeunes" },
+    { n: s.learning, cls: "bg-rate-hard text-on-rate", label: "en apprentissage" },
+    { n: s.fresh, cls: "bg-muted/40", label: "nouvelles" },
   ];
   return (
     <>
       <p className="text-xs text-muted">
         {s.total} carte{s.total > 1 ? "s" : ""}
-        {s.fragile > 0 && <span className="text-orange-600"> · {s.fragile} fragile{s.fragile > 1 ? "s" : ""}</span>}
+        {s.fragile > 0 && <span className="text-warn"> · {s.fragile} fragile{s.fragile > 1 ? "s" : ""}</span>}
         {s.suspended > 0 && <span> · {s.suspended} suspendue{s.suspended > 1 ? "s" : ""}</span>}
       </p>
       {s.total > 0 && (
@@ -164,14 +164,14 @@ export default function Home() {
       <SyncStaleBanner />
 
       {data.duplicates > 0 && (
-        <section className="rounded-xl border border-orange-500 bg-orange-500/10 p-4 text-sm">
-          <p className="font-medium text-orange-700 dark:text-orange-300">
+        <section className="rounded-xl border border-warn bg-warn/10 p-4 text-sm">
+          <p className="font-medium text-warn">
             {data.duplicates} dossier{data.duplicates > 1 ? "s" : ""} en double (même nom, créés sur deux appareils).
           </p>
           <button
             disabled={merging}
             onClick={async () => { setMerging(true); try { await mergeDuplicateDecks(); } finally { setMerging(false); } }}
-            className="btn mt-2 bg-sky-600 px-4 py-2 text-sm disabled:opacity-50"
+            className="btn mt-2 bg-accent px-4 py-2 text-sm disabled:opacity-50"
           >
             Fusionner
           </button>
@@ -182,7 +182,7 @@ export default function Home() {
         <p className="text-sm font-medium uppercase tracking-wide text-muted">Session du jour · {minutes(data.budgetMs)} min</p>
         {data.nextExam && (
           <p className="mt-1 text-sm">
-            <span className={daysToExam(data.nextExam.at, data.nowMs) <= 7 ? "font-semibold text-orange-600" : "text-muted"}>
+            <span className={daysToExam(data.nextExam.at, data.nowMs) <= 7 ? "font-semibold text-warn" : "text-muted"}>
               📅 {data.nextExam.name.replaceAll(SEP, " › ")} · {examCountdown(data.nextExam.at, data.nowMs)}
             </span>
           </p>
@@ -203,10 +203,10 @@ export default function Home() {
           </>
         ) : (
           <>
-            <p className="mt-2 text-6xl font-extrabold text-sky-600">{plan.dueReviews + plan.dueLearning}</p>
+            <p className="mt-2 text-6xl font-extrabold text-accent">{plan.dueReviews + plan.dueLearning}</p>
             <p className="text-muted">à réviser{plan.newToday > 0 ? ` + ${plan.newToday} nouvelle${plan.newToday > 1 ? "s" : ""}` : ""}</p>
             {plan.examExtra > 0 && (
-              <p className="text-sm text-orange-600">+ {plan.examExtra} à consolider avant l’examen</p>
+              <p className="text-sm text-warn">+ {plan.examExtra} à consolider avant l’examen</p>
             )}
             <p className="mt-1 text-sm text-muted">
               Il reste {minutes(data.remainingMs)} min (≈ {plan.capacity} cartes à ton rythme)
@@ -215,7 +215,7 @@ export default function Home() {
               <p className="mt-1 text-sm text-muted">Si tu sautes aujourd’hui : {data.dueTomorrow} cartes dues demain (≈ {skipMin} min).</p>
             )}
             {plan.dueReviews + plan.dueLearning > plan.capacity && (
-              <p className="mt-2 text-sm text-orange-600">
+              <p className="mt-2 text-sm text-warn">
                 Plus de cartes dues que de temps : les plus fragiles passent en premier{plan.newSuspended ? ", nouvelles cartes suspendues" : ""}.
               </p>
             )}
@@ -225,13 +225,13 @@ export default function Home() {
           href="/review"
           onClick={() => data.ambient && primeAmbient()}
           aria-disabled={noWork}
-          className={`btn mt-4 inline-block bg-sky-600 px-10 ${noWork ? "pointer-events-none opacity-40" : ""}`}
+          className={`btn mt-4 inline-block bg-accent px-10 ${noWork ? "pointer-events-none opacity-40" : ""}`}
         >
           {finished ? "Continuer quand même" : "Commencer"}
         </Link>
         {!finished && !startedToday && !noWork && (
           <div className="mt-3">
-            <Link href="/review?mini=1" onClick={() => data.ambient && primeAmbient()} className="text-sm text-sky-600 underline">
+            <Link href="/review?mini=1" onClick={() => data.ambient && primeAmbient()} className="text-sm text-accent underline">
               Pas d’énergie ? Juste {data.miniMinutes} min
             </Link>
           </div>
@@ -260,7 +260,7 @@ export default function Home() {
                         <span className="shrink-0 rounded-full bg-border px-2 py-0.5 text-xs font-medium text-muted">🎯 {Math.round(n.deck.retention * 100)} %</span>
                       )}
                       {exam !== null && (
-                        <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${daysToExam(exam, data.nowMs) <= 7 ? "bg-orange-500/15 text-orange-600" : "bg-border text-muted"}`}>
+                        <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${daysToExam(exam, data.nowMs) <= 7 ? "bg-warn/15 text-warn" : "bg-border text-muted"}`}>
                           📅 {examCountdown(exam, data.nowMs)}
                         </span>
                       )}
@@ -270,7 +270,7 @@ export default function Home() {
                 ) : (
                   <div className="min-w-0 flex-1 py-1"><p className="truncate font-medium">{n.name}</p></div>
                 )}
-                <span className={`rounded-full px-2.5 py-0.5 text-sm font-semibold ${n.stats.due ? "bg-sky-600 text-white" : "bg-border text-muted"}`}>{n.stats.due}</span>
+                <span className={`rounded-full px-2.5 py-0.5 text-sm font-semibold ${n.stats.due ? "bg-accent text-on-solid" : "bg-border text-muted"}`}>{n.stats.due}</span>
                 <button onClick={() => setMenu(menu === n.path ? null : n.path)} aria-label="Actions" className="px-2 py-2 text-muted">⋯</button>
               </div>
               {menu === n.path && (
@@ -287,7 +287,7 @@ export default function Home() {
         })}
         <form onSubmit={createRoot} className="flex gap-2 pt-2">
           <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Nouveau dossier…  École::Maths::Chap. 1" className="field" />
-          <button className="btn bg-sky-600">+</button>
+          <button className="btn bg-accent">+</button>
         </form>
       </section>
 
@@ -297,7 +297,7 @@ export default function Home() {
           <div className="flex flex-wrap gap-2">
             {data.tags.map(([t, n]) => (
               <Link key={t} href={`/review?mode=focus&tag=${encodeURIComponent(t)}`} className="rounded-full border border-border bg-card px-3 py-1 text-sm">
-                #{t} <span className={n ? "font-semibold text-sky-600" : "text-muted"}>{n}</span>
+                #{t} <span className={n ? "font-semibold text-accent" : "text-muted"}>{n}</span>
               </Link>
             ))}
           </div>

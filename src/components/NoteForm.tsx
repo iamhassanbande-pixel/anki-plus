@@ -126,13 +126,13 @@ export function NoteForm({ note, initial, onSaved }: { note?: Note; initial?: Pi
             key={t.type}
             type="button"
             onClick={() => setType(t.type)}
-            className={`flex-1 rounded-lg border px-2 py-2 text-sm ${effective === t.type ? "border-sky-600 bg-sky-600 text-white" : "border-border bg-card"}`}
+            className={`flex-1 rounded-lg border px-2 py-2 text-sm ${effective === t.type ? "border-accent bg-accent text-on-solid" : "border-border bg-card"}`}
           >
             {t.label}
           </button>
         ))}
       </div>
-      {isCloze && <p className="text-sm text-sky-600">Trous détectés : {clozeNumbers(front).length} carte(s) seront générées (c{clozeNumbers(front).join(", c")}).</p>}
+      {isCloze && <p className="text-sm text-accent">Trous détectés : {clozeNumbers(front).length} carte(s) seront générées (c{clozeNumbers(front).join(", c")}).</p>}
 
       <label className="flex items-center gap-2 text-sm">
         <input
@@ -171,13 +171,13 @@ export function NoteForm({ note, initial, onSaved }: { note?: Note; initial?: Pi
       <input value={tags} onChange={(e) => setTags(e.target.value)} placeholder="Tags : analyse examen" className="field" />
 
       {problems.length > 0 && (
-        <ul className="space-y-1 rounded-xl border border-orange-500 bg-orange-500/10 p-3 text-sm text-orange-700 dark:text-orange-300">
+        <ul className="space-y-1 rounded-xl border border-warn bg-warn/10 p-3 text-sm text-warn">
           {problems.map((p, i) => <li key={i}>⚠ <code>{p.src}</code> : {p.message}</li>)}
         </ul>
       )}
-      {error && <p className="text-sm text-red-600">{error}</p>}
-      <button className="btn w-full bg-sky-600 disabled:opacity-40" disabled={!front.trim()}>{note ? "Enregistrer" : "Ajouter la carte"}</button>
-      {saved > 0 && <p className="text-center text-sm text-green-600">✓ {saved} note{saved > 1 ? "s" : ""} ajoutée{saved > 1 ? "s" : ""}</p>}
+      {error && <p className="text-sm text-bad">{error}</p>}
+      <button className="btn w-full bg-accent disabled:opacity-40" disabled={!front.trim()}>{note ? "Enregistrer" : "Ajouter la carte"}</button>
+      {saved > 0 && <p className="text-center text-sm text-ok">✓ {saved} note{saved > 1 ? "s" : ""} ajoutée{saved > 1 ? "s" : ""}</p>}
     </form>
   );
 }

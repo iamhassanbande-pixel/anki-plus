@@ -12,8 +12,8 @@ export function BackupBanner() {
   if (!reminder) return null;
 
   return (
-    <section className="rounded-xl border border-orange-500 bg-orange-500/10 p-4 text-sm">
-      <p className="font-medium text-orange-700 dark:text-orange-300">
+    <section className="rounded-xl border border-warn bg-warn/10 p-4 text-sm">
+      <p className="font-medium text-warn">
         {reminder.days === null ? "Tu n’as encore jamais sauvegardé tes cartes." : `Dernière sauvegarde il y a ${reminder.days} jours.`}
       </p>
       <p className="mt-1 text-muted">Tes cartes ne sont stockées que sur cet appareil : une sauvegarde les met à l’abri.</p>
@@ -21,7 +21,7 @@ export function BackupBanner() {
         <button
           disabled={busy}
           onClick={async () => { setBusy(true); try { await downloadBackup(); } finally { setBusy(false); } }}
-          className="btn bg-sky-600 px-4 py-2 text-sm"
+          className="btn bg-accent px-4 py-2 text-sm"
         >
           Sauvegarder
         </button>

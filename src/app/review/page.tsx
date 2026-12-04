@@ -461,11 +461,11 @@ function ReviewInner() {
               setReload((n) => n + 1);
               setPhase("loading");
             }}
-            className="btn bg-sky-600 px-8"
+            className="btn bg-accent px-8"
           >
             +5 minutes
           </button>
-          <Link href="/review?mode=focus" className="text-sm text-sky-600 underline">S’entraîner sur mes points faibles</Link>
+          <Link href="/review?mode=focus" className="text-sm text-accent underline">S’entraîner sur mes points faibles</Link>
           <Link href="/" className="text-sm text-muted">Retour</Link>
         </div>
       </div>
@@ -492,24 +492,24 @@ function ReviewInner() {
         {phase === "done" && mode === "daily" && celebrate && s.done > 0 && (
           <div className="mt-3 space-y-1">
             <p className="pop-in text-lg font-semibold">🔥 {celebrate.streak} jour{celebrate.streak > 1 ? "s" : ""} de suite</p>
-            {celebrate.milestone && <p className="pop-in text-base font-semibold text-amber-600">🏆 Palier atteint : {celebrate.milestone} jours !</p>}
-            {celebrate.goalReached && <p className="pop-in text-base font-semibold text-green-600">✅ Objectif de la semaine atteint</p>}
+            {celebrate.milestone && <p className="pop-in text-base font-semibold text-warn">🏆 Palier atteint : {celebrate.milestone} jours !</p>}
+            {celebrate.goalReached && <p className="pop-in text-base font-semibold text-ok">✅ Objectif de la semaine atteint</p>}
             <Celebration count={celebrate.milestone ? 40 : 16} />
           </div>
         )}
-        {s.overconfident > 0 && <p className="mt-1 text-sm text-orange-600">Confiance trompeuse : {s.overconfident} fois « Je sais » suivi d’un oubli. Ce sont tes vraies lacunes.</p>}
+        {s.overconfident > 0 && <p className="mt-1 text-sm text-warn">Confiance trompeuse : {s.overconfident} fois « Je sais » suivi d’un oubli. Ce sont tes vraies lacunes.</p>}
         {mode === "daily" && left > 0 && <p className="mt-1 text-sm text-muted">{left} carte{left > 1 ? "s" : ""} encore due{left > 1 ? "s" : ""} : les plus fragiles ont été faites en premier, le reste t’attend demain.</p>}
         <div className="mt-6 flex flex-col items-center gap-3">
           {phase === "checkpoint" ? (
             <>
-              <button onClick={advance} className="btn bg-sky-600 px-8">Continuer</button>
+              <button onClick={advance} className="btn bg-accent px-8">Continuer</button>
               <Link href="/" className="text-sm text-muted">Terminer</Link>
             </>
           ) : (
             <>
-              <Link href="/" className="btn inline-block bg-sky-600 px-8">Retour</Link>
-              {mini && <Link href="/review" className="text-sm text-sky-600 underline">Continuer la session du jour</Link>}
-              {mode === "daily" && <Link href="/review?mode=focus" className="text-sm text-sky-600 underline">S’entraîner sur mes points faibles</Link>}
+              <Link href="/" className="btn inline-block bg-accent px-8">Retour</Link>
+              {mini && <Link href="/review" className="text-sm text-accent underline">Continuer la session du jour</Link>}
+              {mode === "daily" && <Link href="/review?mode=focus" className="text-sm text-accent underline">S’entraîner sur mes points faibles</Link>}
             </>
           )}
         </div>
@@ -577,7 +577,7 @@ function ReviewInner() {
       <header className="flex items-center justify-between text-sm text-muted">
         <Link href="/" className="py-2">✕ Quitter</Link>
         {mode === "daily" ? (
-          <span className={`font-mono text-base font-semibold ${timeUp ? "text-orange-600" : ""}`}>{clock(remainingMs)}</span>
+          <span className={`text-base font-semibold tabular-nums ${timeUp ? "text-warn" : ""}`}>{clock(remainingMs)}</span>
         ) : (
           <span className="rounded-full bg-border px-2 py-0.5 text-xs">Entraînement · {doneCount}</span>
         )}
@@ -586,23 +586,23 @@ function ReviewInner() {
             <button onClick={() => { setMuted((m) => !m); primeAmbient(); }} className="py-2" aria-label={muted ? "Remettre la pluie" : "Couper la pluie"}>{muted ? "🔇" : "🌧️"}</button>
           )}
           {mode === "daily" && <button onClick={() => setPaused(true)} className="py-2" aria-label="Pause">⏸</button>}
-          {canUndo && <button onClick={undo} disabled={busy} className="py-2 text-sky-600">↶</button>}
+          {canUndo && <button onClick={undo} disabled={busy} className="py-2 text-accent">↶</button>}
           <Link href={`/edit?id=${note.id}`} className="py-2" aria-label="Modifier la carte">✎</Link>
         </span>
       </header>
       {mode === "daily" && budgetMs > 0 && (
         <div className="h-1 overflow-hidden rounded-full bg-border">
-          <div className={`h-full ${timeUp ? "bg-orange-500" : "bg-sky-600"}`} style={{ width: `${Math.min(100, (spentMs / budgetMs) * 100)}%` }} />
+          <div className={`h-full ${timeUp ? "bg-rate-hard text-on-rate" : "bg-rate-easy text-on-rate"}`} style={{ width: `${Math.min(100, (spentMs / budgetMs) * 100)}%` }} />
         </div>
       )}
-      {timeUp && <p className="mt-2 rounded-lg bg-orange-500/15 px-3 py-1.5 text-center text-sm text-orange-700 dark:text-orange-300">Temps écoulé : termine cette carte, la session s’arrêtera ensuite.</p>}
-      {notice && !timeUp && doneCount === 0 && <p className="mt-2 rounded-lg bg-orange-500/15 px-3 py-1.5 text-center text-sm text-orange-700 dark:text-orange-300">{notice}</p>}
+      {timeUp && <p className="mt-2 rounded-lg bg-warn/15 px-3 py-1.5 text-center text-sm text-warn">Temps écoulé : termine cette carte, la session s’arrêtera ensuite.</p>}
+      {notice && !timeUp && doneCount === 0 && <p className="mt-2 rounded-lg bg-warn/15 px-3 py-1.5 text-center text-sm text-warn">{notice}</p>}
 
       {paused ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-4">
           <p className="text-5xl">⏸</p>
           <p className="text-muted">Chrono en pause</p>
-          <button onClick={() => setPaused(false)} className="btn bg-sky-600 px-10">Reprendre</button>
+          <button onClick={() => setPaused(false)} className="btn bg-accent px-10">Reprendre</button>
         </div>
       ) : (
         <>
@@ -617,7 +617,7 @@ function ReviewInner() {
           >
             <p className="text-center text-xs text-muted">{item.deckName.replaceAll(SEP, " › ")}</p>
             {isLeech(card) && (
-              <div className="flex items-center justify-between gap-3 rounded-xl border border-red-500/60 bg-red-500/10 px-3 py-2 text-sm text-red-700 dark:text-red-300">
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-bad/60 bg-bad/10 px-3 py-2 text-sm text-bad">
                 <span>🩸 Carte rebelle : {card.fsrs.lapses} oublis. Reformule-la ou mets-la de côté.</span>
                 <span className="flex shrink-0 gap-3">
                   <Link href={`/edit?id=${note.id}`} className="font-medium underline">Modifier</Link>
@@ -627,7 +627,7 @@ function ReviewInner() {
               </div>
             )}
             {revealed && isStruggling(card) && (
-              <div className="rounded-xl border border-orange-500/60 bg-orange-500/10 px-3 py-2 text-sm text-orange-700 dark:text-orange-300">
+              <div className="rounded-xl border border-warn/60 bg-warn/10 px-3 py-2 text-sm text-warn">
                 <p>⚠️ Ratée {card.fsrs.lapses} fois. Une carte qu’on rate souvent est souvent trop chargée : une seule idée par carte.</p>
                 <p className="mt-1 flex gap-4">
                   <Link href={`/edit?id=${note.id}`} className="font-medium underline">Reformuler</Link>
@@ -641,7 +641,7 @@ function ReviewInner() {
             >
             {dragLabel && drag && (
               <span
-                className={`pointer-events-none absolute inset-x-0 top-2 z-10 mx-auto w-fit rounded-full px-5 py-2 text-base font-bold text-white shadow-lg ${dragLabel.color}`}
+                className={`pointer-events-none absolute inset-x-0 top-2 z-10 mx-auto w-fit rounded-full px-5 py-2 text-base font-bold shadow-float ${dragLabel.color}`}
                 style={{ opacity: drag.grade ? 1 : 0.35 + 0.5 * drag.progress }}
               >
                 {dragLabel.arrow} {dragLabel.text}
@@ -654,14 +654,14 @@ function ReviewInner() {
             {isTyped && !revealed && (
               <form onSubmit={(e) => { e.preventDefault(); reveal(); }} className="flex gap-2">
                 <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Ta réponse…" autoCapitalize="off" autoCorrect="off" className="field" />
-                <button className="btn bg-sky-600">OK</button>
+                <button className="btn bg-accent">OK</button>
               </form>
             )}
 
             {revealed && (
               <>
                 {isTyped && (
-                  <p className={`rounded-xl px-4 py-2 text-center ${ok ? "bg-green-600/15 text-green-700 dark:text-green-400" : "bg-red-600/15 text-red-700 dark:text-red-400"}`}>
+                  <p className={`rounded-xl px-4 py-2 text-center ${ok ? "bg-ok/15 text-ok" : "bg-bad/15 text-bad"}`}>
                     {ok ? "✓ Correct" : `✗ Ta réponse : ${typed || "(vide)"}`}
                   </p>
                 )}
@@ -686,11 +686,11 @@ function ReviewInner() {
               !isTyped &&
               (askConf ? (
                 <div className="grid grid-cols-2 gap-2.5">
-                  <button onClick={() => revealWith("sure")} className="btn min-h-[4.5rem] bg-emerald-600 py-5 text-lg">🙂 Je sais</button>
-                  <button onClick={() => revealWith("unsure")} className="btn min-h-[4.5rem] bg-amber-600 py-5 text-lg">🤔 Pas sûr</button>
+                  <button onClick={() => revealWith("sure")} className="btn min-h-[4.5rem] bg-ok py-5 text-lg">🙂 Je sais</button>
+                  <button onClick={() => revealWith("unsure")} className="btn min-h-[4.5rem] bg-warn py-5 text-lg">🤔 Pas sûr</button>
                 </div>
               ) : (
-                <button onClick={reveal} className="btn min-h-[4.5rem] w-full bg-sky-600 py-5 text-lg">Afficher la réponse</button>
+                <button onClick={reveal} className="btn min-h-[4.5rem] w-full bg-accent py-5 text-lg">Afficher la réponse</button>
               ))
             ) : (
               <div className="grid grid-cols-4 gap-2.5">

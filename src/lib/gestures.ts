@@ -37,8 +37,8 @@ export function swipeState(rawDx: number, rawDy: number, vertical: boolean): Swi
 }
 
 export const SWIPE_LABEL: Record<Grade, { text: string; arrow: string; color: string }> = {
-  [Rating.Again]: { text: "À revoir", arrow: "←", color: "bg-red-600" },
-  [Rating.Hard]: { text: "Difficile", arrow: "↓", color: "bg-orange-500" },
-  [Rating.Good]: { text: "Bon", arrow: "→", color: "bg-green-600" },
-  [Rating.Easy]: { text: "Facile", arrow: "↑", color: "bg-sky-600" },
+  [Rating.Again]: { text: "À revoir", arrow: "←", color: "bg-rate-again text-on-rate" },
+  [Rating.Hard]: { text: "Difficile", arrow: "↓", color: "bg-rate-hard text-on-rate" },
+  [Rating.Good]: { text: "Bon", arrow: "→", color: "bg-rate-good text-on-rate" },
+  [Rating.Easy]: { text: "Facile", arrow: "↑", color: "bg-rate-easy text-on-rate" },
 };

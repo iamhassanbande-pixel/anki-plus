@@ -80,10 +80,10 @@ function ImportInner() {
     <div className="space-y-5">
       <div className="flex items-center justify-between pt-2">
         <h1 className="text-2xl font-bold">Importer des cartes</h1>
-        <Link href="/bulk" className="text-sm text-sky-600">Coller du texte →</Link>
+        <Link href="/bulk" className="text-sm text-accent">Coller du texte →</Link>
       </div>
 
-      {message && <p className="rounded-xl bg-green-600/10 p-3 text-sm text-green-700 dark:text-green-400">{message}</p>}
+      {message && <p className="rounded-xl bg-ok/10 p-3 text-sm text-ok">{message}</p>}
 
       <section className="space-y-2 rounded-xl border border-border bg-card p-4">
         <h2 className="font-semibold">1. Dossier de destination</h2>
@@ -106,7 +106,7 @@ function ImportInner() {
               key={t.type}
               type="button"
               onClick={() => { setType(t.type); try { localStorage.setItem("lastImportType", t.type); } catch {} }}
-              className={`rounded-xl border p-3 text-left ${type === t.type ? "border-sky-600 bg-sky-600/10" : "border-border"}`}
+              className={`rounded-xl border p-3 text-left ${type === t.type ? "border-accent bg-accent/10" : "border-border"}`}
             >
               <p className="font-medium">{t.title}</p>
               <p className="text-sm text-muted">{t.hint}</p>
@@ -125,16 +125,16 @@ function ImportInner() {
           </table>
         </div>
         <p className="text-xs text-muted">Les formules s’écrivent entre <code>$ $</code>. La colonne 3 (tags) est facultative.</p>
-        <button type="button" onClick={() => downloadTemplate(type)} className="text-sm text-sky-600 underline">Télécharger ce modèle Excel</button>
+        <button type="button" onClick={() => downloadTemplate(type)} className="text-sm text-accent underline">Télécharger ce modèle Excel</button>
       </section>
 
       <section className="space-y-3 rounded-xl border border-border bg-card p-4">
         <h2 className="font-semibold">3. Fichier</h2>
-        <label className="btn block w-full cursor-pointer bg-sky-600 text-center">
+        <label className="btn block w-full cursor-pointer bg-accent text-center">
           {reading ? "Lecture…" : fileName ? "Choisir un autre fichier" : "Choisir un fichier Excel (.xlsx) ou CSV"}
           <input type="file" accept=".xlsx,.csv,.tsv,.txt,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={onFile} className="hidden" />
         </label>
-        {error && <p className="text-sm text-red-600">{error}</p>}
+        {error && <p className="text-sm text-bad">{error}</p>}
         {sheet && (
           <div className="space-y-2">
             <p className="text-sm">📄 <b>{fileName}</b> · {sheet.rows.length} ligne{sheet.rows.length > 1 ? "s" : ""}</p>

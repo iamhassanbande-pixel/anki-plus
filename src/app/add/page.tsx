@@ -17,13 +17,13 @@ function AddInner() {
     <div className="space-y-4">
       <div className="flex items-center justify-between pt-2">
         <h1 className="text-2xl font-bold">Nouvelle carte</h1>
-        <span className="flex gap-4 text-sm text-sky-600">
+        <span className="flex gap-4 text-sm text-accent">
           <Link href="/import">Excel</Link>
           <Link href="/bulk">En masse</Link>
         </span>
       </div>
       {source.note && (
-        <p className="rounded-xl border border-orange-500/60 bg-orange-500/10 px-3 py-2 text-sm text-orange-700 dark:text-orange-300">
+        <p className="rounded-xl border border-warn/60 bg-warn/10 px-3 py-2 text-sm text-warn">
           Copie de la carte à couper en deux : garde ici une seule idée, puis simplifie aussi la carte d’origine (✎ pendant la révision, ou dans « Cartes »).
         </p>
       )}

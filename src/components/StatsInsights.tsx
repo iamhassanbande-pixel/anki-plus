@@ -10,7 +10,7 @@ function Delta({ now, before, invert = false }: { now: number; before: number; i
   const d = deltaPercent(now, before);
   if (d === null || d === 0) return null;
   const good = invert ? d < 0 : d > 0;
-  return <span className={`ml-1.5 text-xs ${good ? "text-green-600" : "text-orange-600"}`}>{d > 0 ? "▲" : "▼"} {Math.abs(d)} %</span>;
+  return <span className={`ml-1.5 text-xs ${good ? "text-ok" : "text-warn"}`}>{d > 0 ? "▲" : "▼"} {Math.abs(d)} %</span>;
 }
 
 /** Rapport de la semaine : les 7 derniers jours comparés aux 7 d'avant. */
@@ -21,7 +21,7 @@ export function WeeklyReportCard({ report }: { report: WeeklyReport }) {
     ["Révisions", <>{w.reviews}<Delta now={w.reviews} before={p.reviews} /></>],
     ["Temps passé", <>{formatDuration(w.ms)}<Delta now={w.ms} before={p.ms} /></>],
     ["Réussite", <>{pct(w.success)}{w.success !== null && p.success !== null && Math.abs(w.success - p.success) >= 0.01 && (
-      <span className={`ml-1.5 text-xs ${w.success > p.success ? "text-green-600" : "text-orange-600"}`}>{w.success > p.success ? "▲" : "▼"} {Math.abs(Math.round((w.success - p.success) * 100))} pts</span>
+      <span className={`ml-1.5 text-xs ${w.success > p.success ? "text-ok" : "text-warn"}`}>{w.success > p.success ? "▲" : "▼"} {Math.abs(Math.round((w.success - p.success) * 100))} pts</span>
     )}</>],
     ["Cartes découvertes", <>{w.newCards}<Delta now={w.newCards} before={p.newCards} /></>],
     ["Jours actifs", `${w.activeDays} / 7`],
@@ -44,16 +44,16 @@ export function WeeklyReportCard({ report }: { report: WeeklyReport }) {
 
 function verdict(rate: number | null, n: number, target: number): { text: string; cls: string } {
   if (rate === null || n < 30) return { text: "Pas encore assez de révisions pour conclure (30 minimum).", cls: "text-muted" };
-  if (rate >= target + 0.04) return { text: "Tu retiens mieux que l'objectif : tu peux baisser un peu la rétention visée pour réviser moins.", cls: "text-green-600" };
-  if (rate >= target - 0.03) return { text: "Dans l'objectif.", cls: "text-green-600" };
-  return { text: "Tu oublies plus que prévu : cartes revues trop tard (retard), contenu trop difficile ou rétention visée trop basse.", cls: "text-orange-600" };
+  if (rate >= target + 0.04) return { text: "Tu retiens mieux que l'objectif : tu peux baisser un peu la rétention visée pour réviser moins.", cls: "text-ok" };
+  if (rate >= target - 0.03) return { text: "Dans l'objectif.", cls: "text-ok" };
+  return { text: "Tu oublies plus que prévu : cartes revues trop tard (retard), contenu trop difficile ou rétention visée trop basse.", cls: "text-warn" };
 }
 
 /** Rétention réelle (réponses réussies sur les cartes déjà apprises) comparée à l'objectif. */
 export function RetentionCard({ windows, target }: { windows: RetentionWindow[]; target: number }) {
   const w30 = windows.find((w) => w.days === 30) ?? windows[0];
   const v = verdict(w30.all.rate, w30.all.n, target);
-  const tone = (rate: number | null, n: number) => (rate === null || n < 10 ? "" : rate >= target - 0.03 ? "text-green-600" : rate >= target - 0.08 ? "text-orange-600" : "text-red-600");
+  const tone = (rate: number | null, n: number) => (rate === null || n < 10 ? "" : rate >= target - 0.03 ? "text-ok" : rate >= target - 0.08 ? "text-warn" : "text-bad");
   return (
     <section className="rounded-xl border border-border bg-card p-4">
       <p className="mb-3 text-sm text-muted">Rétention réelle <span className="text-xs">(cartes déjà apprises) · objectif {Math.round(target * 100)} %</span></p>
@@ -84,7 +84,7 @@ export function SubjectTimeCard({ week, month }: { week: SubjectTime[]; month: S
         <p className="text-sm text-muted">Temps par matière</p>
         <div className="flex gap-1 text-xs">
           {([7, 30] as const).map((d) => (
-            <button key={d} onClick={() => setDays(d)} className={`rounded-full border px-2.5 py-1 ${days === d ? "border-sky-600 bg-sky-600 text-white" : "border-border"}`}>{d} j</button>
+            <button key={d} onClick={() => setDays(d)} className={`rounded-full border px-2.5 py-1 ${days === d ? "border-accent bg-accent text-on-solid" : "border-border"}`}>{d} j</button>
           ))}
         </div>
       </div>
@@ -99,7 +99,7 @@ export function SubjectTimeCard({ week, month }: { week: SubjectTime[]; month: S
                 <span className="shrink-0 text-muted">{formatDuration(x.ms)} · {Math.round((x.ms / total) * 100)} %</span>
               </div>
               <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-border">
-                <div className="h-full bg-sky-600" style={{ width: `${(x.ms / max) * 100}%` }} />
+                <div className="h-full bg-accent" style={{ width: `${(x.ms / max) * 100}%` }} />
               </div>
             </li>
           ))}
@@ -116,8 +116,8 @@ export function ConfidenceCard({ cal }: { cal: Calibration }) {
     cal.sure.n < 20 || cal.sure.rate === null
       ? { text: "Pas encore assez de réponses avec confiance pour conclure (20 « Je sais » minimum).", cls: "text-muted" }
       : cal.sure.rate < 0.85
-        ? { text: "Tu te trompes encore trop souvent quand tu dis « Je sais » : avant de retourner une carte, dis ou écris la réponse en entier.", cls: "text-orange-600" }
-        : { text: "Ta confiance est fiable : quand tu dis « Je sais », c'est vrai.", cls: "text-green-600" };
+        ? { text: "Tu te trompes encore trop souvent quand tu dis « Je sais » : avant de retourner une carte, dis ou écris la réponse en entier.", cls: "text-warn" }
+        : { text: "Ta confiance est fiable : quand tu dis « Je sais », c'est vrai.", cls: "text-ok" };
   const rows: [string, string][] = [
     ["Quand tu dis « Je sais »", `${pct(cal.sure.rate)} de réussite · ${cal.sure.n}`],
     ["Quand tu hésites", `${pct(cal.unsure.rate)} de réussite · ${cal.unsure.n}`],

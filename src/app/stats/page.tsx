@@ -100,7 +100,7 @@ export default function Stats() {
   const forecast = data.forecastCounts.map((n, i) => ({ d: addDays(base, i), n }));
   const maxF = Math.max(1, ...forecast.map((x) => x.n));
 
-  const COMP_STYLE: Record<string, string> = { nouvelles: "bg-zinc-400", apprentissage: "bg-orange-500", jeunes: "bg-sky-400", mûres: "bg-green-600" };
+  const COMP_STYLE: Record<string, string> = { nouvelles: "bg-muted/60", apprentissage: "bg-rate-hard text-on-rate", jeunes: "bg-info", mûres: "bg-rate-good text-on-rate" };
 
   // Calendrier d'activité : colonnes = semaines (lundi→dimanche), la dernière contient aujourd'hui.
   const monday = addDays(base, -((base.getDay() + 6) % 7));
@@ -152,10 +152,10 @@ export default function Stats() {
                 <Link href={`/review?mode=focus&deck=${d.id}`} className="block">
                   <div className="flex items-baseline justify-between gap-3">
                     <span className="truncate font-medium">{d.name.replaceAll("::", " › ")}</span>
-                    <span className="shrink-0 text-sm text-orange-600">{h.fragile}/{h.seen} fragiles</span>
+                    <span className="shrink-0 text-sm text-warn">{h.fragile}/{h.seen} fragiles</span>
                   </div>
                   <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-border">
-                    <div className="h-full bg-orange-500" style={{ width: `${(h.fragile / h.seen) * 100}%` }} />
+                    <div className="h-full bg-warn" style={{ width: `${(h.fragile / h.seen) * 100}%` }} />
                   </div>
                 </Link>
               </li>
@@ -171,7 +171,7 @@ export default function Stats() {
           {forecast.map(({ d, n }, i) => (
             <div key={i} className="flex flex-1 flex-col items-center gap-1">
               <span className="text-[10px] text-muted">{n || ""}</span>
-              <div className="w-full rounded-t bg-sky-600" style={{ height: `${(n / maxF) * 100}%`, minHeight: n ? 4 : 2, opacity: n ? 1 : 0.2 }} />
+              <div className="w-full rounded-t bg-accent" style={{ height: `${(n / maxF) * 100}%`, minHeight: n ? 4 : 2, opacity: n ? 1 : 0.2 }} />
               <span className="text-[10px] text-muted">{d.toLocaleDateString("fr-FR", { weekday: "narrow" })}</span>
             </div>
           ))}
@@ -206,7 +206,7 @@ export default function Stats() {
                   <div
                     key={dayKey(d)}
                     title={`${d.toLocaleDateString("fr-FR")} : ${n}`}
-                    className={`aspect-square rounded-sm ${future ? "opacity-0" : n ? "bg-sky-600" : "bg-border"}`}
+                    className={`aspect-square rounded-sm ${future ? "opacity-0" : n ? "bg-rate-easy text-on-rate" : "bg-border"}`}
                     style={n ? { opacity: 0.25 + 0.75 * (n / maxH) } : undefined}
                   />
                 );

@@ -36,9 +36,9 @@ export function VersionInfo() {
       <p className="text-sm">
         Sur cet appareil : <code>{short(CURRENT_BUILD)}</code> · En ligne : <code>{state === "checking" ? "…" : short(remote)}</code>
       </p>
-      <p className={`text-sm ${state === "outdated" ? "font-medium text-orange-600" : "text-muted"}`}>{state === "checking" ? "Vérification…" : MESSAGES[state]}</p>
+      <p className={`text-sm ${state === "outdated" ? "font-medium text-warn" : "text-muted"}`}>{state === "checking" ? "Vérification…" : MESSAGES[state]}</p>
       <div className="flex flex-wrap gap-2">
-        <button onClick={check} disabled={state === "checking" || busy} className="btn bg-sky-600 px-4 py-2 text-sm disabled:opacity-60">
+        <button onClick={check} disabled={state === "checking" || busy} className="btn bg-accent px-4 py-2 text-sm disabled:opacity-60">
           Vérifier maintenant
         </button>
         <button

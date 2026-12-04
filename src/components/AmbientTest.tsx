@@ -18,7 +18,7 @@ export function AmbientTest({ volume, onVolume }: { volume: number; onVolume: (v
           else startAmbient(volume);
           setPlaying(!playing);
         }}
-        className="btn shrink-0 bg-sky-600 px-4 py-2 text-sm"
+        className="btn shrink-0 bg-accent px-4 py-2 text-sm"
       >
         {playing ? "⏹ Arrêter" : "▶ Écouter"}
       </button>
