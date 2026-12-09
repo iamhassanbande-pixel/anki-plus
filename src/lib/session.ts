@@ -111,6 +111,17 @@ const NEW_DEADLINE = 0.7;
 /** Parmi les K révisions les plus urgentes, on cherche une matière différente des deux précédentes. */
 const INTERLEAVE_WINDOW = 6;
 
+/**
+ * Après un retour en arrière : la carte qui était affichée n'a pas été répondue, elle doit revenir juste après la
+ * correction (et pas être remplacée par une autre tirée au sort). Renvoie sa version à jour dans le pool, avec son
+ * drapeau de contrôle, ou null si elle ne peut plus être servie (supprimée, suspendue, note déjà vue aujourd'hui).
+ */
+export function resumeAfterUndo(pool: Cand[], skipped: Cand, isNoteSeen: (noteId: string) => boolean): Cand | null {
+  const current = pool.find((c) => c.card.id === skipped.card.id);
+  if (!current || isNoteSeen(current.note.id)) return null;
+  return skipped.probe ? { ...current, probe: true } : current;
+}
+
 export function pickDaily(pool: Cand[], st: DailyState, rng: () => number = Math.random): Cand | null {
   const now = new Date(st.now);
   const eligible = (c: Cand) => !st.buried.has(c.note.id) || isLearning(c.card);

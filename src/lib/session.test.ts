@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createEmptyCard, Rating, State } from "ts-fsrs";
 import type { CardRec, Note } from "./db";
 import { fuzzRange } from "./scheduler";
-import { medianCardMs, pickDaily, pickFocus, planStats, subjectOf, weakness, type Cand, type DailyState, type FocusState } from "./session";
+import { medianCardMs, pickDaily, pickFocus, planStats, resumeAfterUndo, subjectOf, weakness, type Cand, type DailyState, type FocusState } from "./session";
 
 const NOW = new Date("2026-10-05T07:00:00");
 const DAY = 86_400_000;
@@ -340,5 +340,25 @@ describe("cartes de contrôle", () => {
     l.card.fsrs.state = State.Learning;
     l.card.due = new Date(NOW.getTime() - 1000);
     expect(pickDaily([l, ...notDue()], daily({ probeQuota: 3, picked: 4 }), first)).toBe(l);
+  });
+});
+
+describe("resumeAfterUndo", () => {
+  const due = () => Array.from({ length: 2 }, () => review({ agoDays: 20, stabilityDays: 8 }));
+
+  it("rend la carte sautée (version du pool), avec son drapeau de contrôle", () => {
+    const [a, b] = due();
+    const skipped = { ...b, probe: true as const };
+    const r = resumeAfterUndo([a, b], skipped, () => false)!;
+    expect(r.card.id).toBe(b.card.id);
+    expect(r.probe).toBe(true);
+    expect(b.probe).toBeUndefined(); // le pool reste propre
+    expect(resumeAfterUndo([a, b], b, () => false)).toBe(b);
+  });
+
+  it("renvoie null si la carte a disparu ou si sa note a déjà été vue", () => {
+    const [a, b] = due();
+    expect(resumeAfterUndo([a], b, () => false)).toBeNull();
+    expect(resumeAfterUndo([a, b], b, (id) => id === b.note.id)).toBeNull();
   });
 });

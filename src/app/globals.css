@@ -205,6 +205,13 @@
   }
 }
 
+/* Une formule large revient à la ligne (aux opérateurs et aux relations) au lieu de sortir de la carte : la carte
+   porte le geste de glissement (touch-action), elle ne peut pas défiler horizontalement. */
+.katex-display > .katex,
+.katex-display > .katex > .katex-html {
+  white-space: normal;
+}
+
 /* Fin de session : confettis et apparition en douceur (désactivés si l'utilisateur réduit les animations). */
 @keyframes confetti-fall {
   0% { transform: translate3d(0, -10vh, 0) rotate(0deg); opacity: 1; }
