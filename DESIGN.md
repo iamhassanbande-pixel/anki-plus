@@ -47,7 +47,7 @@ Légende : *Dit* = formulé par le propriétaire (sa demande initiale, entre gui
 
 - **Cibles tactiles : 44 px minimum de haut et de large pour tout contrôle principal** (`min-h-11`, `size-11`). Les étiquettes `#tag` posées dans une ligne de texte peuvent descendre à 24 px (minimum WCAG 2.2 AA). Un contrôle plus petit visuellement prend son 44 px par padding, pas par taille d'icône.
   Why (dit) : contrôle d'accessibilité demandé (« cibles tactiles »), usage principal au pouce sur iPhone.
-- **Un nom sans espace ne doit jamais élargir la page** : `overflow-wrap: anywhere` est posé sur `body`. Les noms de dossier longs se coupent avec `line-clamp-2` ou `truncate` selon la place ; une formule large passe à la ligne ou défile dans sa carte.
+- **Un nom sans espace ne doit jamais élargir la page** : `overflow-wrap: anywhere` est posé sur `body`. Les noms de dossier longs se coupent avec `line-clamp-2` ou `truncate` selon la place ; une formule large passe à la ligne (aux opérateurs et aux relations, règle `.katex-display` de `globals.css`) ; la carte de révision ne défile pas horizontalement, le geste de glissement l'occupe.
   Why (dit) : « noms de dossiers très longs, formules larges » ; mesuré : un nom de 100 caractères sans espace portait la page à 690 px sur un écran de 390 px.
 - **Un bloc qui dépend d'une lecture locale (IndexedDB, `navigator.storage`) n'apparaît pas après coup.** La page lit tout en une requête, ou affiche « Chargement… » jusqu'à ce que tout soit là. Aucun bandeau ne s'insère au-dessus de contenu déjà affiché.
   Why (dit) : contrôle `fix-layout-shift`. Mesuré en réseau lent : décalage cumulé 0,107 → 0 sur l'accueil, 0,27 → 0 sur Données.

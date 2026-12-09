@@ -6,7 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { Rating, type Grade } from "ts-fsrs";
 import { db, deckFamily, SEP, setNoteSuspended, type CardRec, type Confidence } from "@/lib/db";
 import { GRADES, previewIntervals, reviewCard, startOfDay, State, undoReview } from "@/lib/scheduler";
-import { isLeech, isStruggling, medianCardMs, PROBE_MAX, pickDaily, pickFocus, planStats, subjectOf, type Cand, type DailyState, type FocusState } from "@/lib/session";
+import { isLeech, isStruggling, medianCardMs, PROBE_MAX, pickDaily, resumeAfterUndo, pickFocus, planStats, subjectOf, type Cand, type DailyState, type FocusState } from "@/lib/session";
 import { effectiveExams, examActive, examUrgency } from "@/lib/exams";
 import { effectiveRetention } from "@/lib/retention";
 import { dateKey, loadDaily, loadSettings, saveDaily, type Settings } from "@/lib/settings";
@@ -77,6 +77,8 @@ function ReviewInner() {
   const spentRef = useRef(0);
   const extraRef = useRef(0);
   const lastRef = useRef<Last | null>(null);
+  /** Carte affichée au moment d'un retour en arrière : elle n'a pas été répondue, elle revient après la correction. */
+  const skippedRef = useRef<Cand | null>(null);
   const summary = useRef({ done: 0, correct: 0, newLearned: 0, overconfident: 0 });
   /** Confiance annoncée pour la carte affichée (absente si non demandée). */
   const confRef = useRef<Confidence | undefined>(undefined);
@@ -126,17 +128,20 @@ function ReviewInner() {
     const e = engine.current;
     if (!e) return;
     const now = Date.now();
-    let picked: Cand | null;
+    let picked: Cand | null = null;
+    const skipped = skippedRef.current;
+    skippedRef.current = null;
+    if (skipped) picked = resumeAfterUndo(e.pool, skipped, (id) => (e.mode === "daily" ? e.daily.buried.has(id) : e.focus.buried.has(id)));
     if (e.mode === "daily") {
       const remaining = Math.max(0, e.budgetMs - spentRef.current);
       const span = Math.max(1, e.budgetMs - e.startSpentMs);
       e.daily.now = now;
       e.daily.endsAt = now + remaining;
       e.daily.elapsedFrac = Math.min(1, (spentRef.current - e.startSpentMs) / span);
-      picked = pickDaily(e.pool, e.daily);
+      if (!picked) picked = pickDaily(e.pool, e.daily);
     } else {
       e.focus.now = now;
-      picked = pickFocus(e.pool, e.focus);
+      if (!picked) picked = pickFocus(e.pool, e.focus);
       if (picked) {
         e.focus.seen.add(picked.card.id);
         e.focus.buried.add(picked.note.id);
@@ -417,9 +422,11 @@ function ReviewInner() {
       if (item) {
         e.focus.seen.delete(item.card.id);
         e.focus.buried.delete(item.note.id);
+        e.focus.recentIds = e.focus.recentIds.filter((id) => id !== item.card.id);
       }
       e.focus.seen.add(l.prev.card.id);
     }
+    skippedRef.current = item; // la carte affichée n'a pas été répondue : elle revient après la correction
     summary.current.done--;
     if (l.correct) summary.current.correct--;
     if (l.over) summary.current.overconfident--;
