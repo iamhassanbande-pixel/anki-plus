@@ -24,6 +24,7 @@ function ago(ms?: number) {
 
 export default function SyncPage() {
   const s = useSyncStatus();
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -60,7 +61,7 @@ export default function SyncPage() {
           onSubmit={(e) => {
             e.preventDefault();
             void run(async () => {
-              await signIn(password);
+              await signIn(email, password);
               setPassword("");
             });
           }}
@@ -68,11 +69,10 @@ export default function SyncPage() {
         >
           <h2 className="font-semibold">Connexion</h2>
           {s.error && <p className="text-sm text-bad">{s.error}</p>}
-          {/* Identifiant fixe, invisible : permet au gestionnaire de mots de passe d’enregistrer le tien. */}
-          <input type="text" name="username" autoComplete="username" value="anki-plus" readOnly className="hidden" />
+          <input type="email" required autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" aria-label="Email" className="field" />
           <input type="password" required autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Mot de passe" aria-label="Mot de passe" className="field" />
           <button disabled={busy} className="btn w-full bg-accent disabled:opacity-50">Se connecter</button>
-          <p className="text-xs text-muted">Le même mot de passe sur tous tes appareils. L’appareil reste ensuite connecté.</p>
+          <p className="text-xs text-muted">Les mêmes identifiants sur tous tes appareils. L’appareil reste ensuite connecté.</p>
         </form>
       )}
 

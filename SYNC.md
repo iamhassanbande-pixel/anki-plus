@@ -8,16 +8,16 @@ Anki+ marche **sans réseau** : chaque appareil garde sa base complète. Le serv
 |---|---|
 | `worker/index.ts` | Le Worker Cloudflare : `/api/login`, `/api/logout`, `/api/records` ; sert aussi le site statique |
 | Base D1 `anki-plus` | Une seule table `records` (`migrations/`) |
-| Secret `APP_PASSWORD` | Le mot de passe de connexion, enregistré dans Cloudflare, jamais dans le code |
+| Secrets `APP_EMAIL`, `APP_PASSWORD` | Les identifiants de connexion, enregistrés dans Cloudflare, jamais dans le code |
 | `src/lib/sync.ts`, `sync-client.ts` | Le moteur dans l'app et son branchement sur le serveur |
 
 ## Mise en route
 
 1. Fusionner dans `main` : Cloudflare construit et déploie tout seul.
-2. Tableau de bord Cloudflare → *Workers & Pages* → `anki-plus` → *Settings* → *Variables and Secrets* → *Add* : type **Secret**, nom `APP_PASSWORD`, valeur = un mot de passe long, utilisé nulle part ailleurs. (Cloudflare ne le permet qu'une fois le Worker déployé avec son code.)
-3. Dans l'app, sur chaque appareil : ☁️ → mot de passe → **Se connecter**.
+2. Tableau de bord Cloudflare → *Workers & Pages* → `anki-plus` → *Settings* → **Variables and Secrets** (la section du Worker, **pas** celle de la partie *Build* : les variables de construction ne sont pas lues par le site) → *Add* : deux entrées de type **Secret**, `APP_EMAIL` et `APP_PASSWORD`, puis *Deploy*.
+3. Dans l'app, sur chaque appareil : ☁️ → email et mot de passe → **Se connecter**.
 
-Changer le secret déconnecte tous les appareils. Il n'y a **pas de limite au nombre d'essais** de mot de passe (choix assumé pour un site personnel) : seule la longueur du mot de passe protège les données.
+Changer `APP_PASSWORD` déconnecte tous les appareils. Il n'y a **pas de limite au nombre d'essais** (choix assumé pour un site personnel) : seule la longueur du mot de passe protège les données.
 
 ## Comment ça marche
 
@@ -32,7 +32,7 @@ Changer le secret déconnecte tous les appareils. Il n'y a **pas de limite au no
 ```bash
 STATIC_EXPORT=1 npm run build
 npx wrangler d1 migrations apply anki-plus --local
-npx wrangler dev --var APP_PASSWORD:essai      # http://localhost:8787
+npx wrangler dev --var APP_EMAIL:moi@exemple.fr --var APP_PASSWORD:essai      # http://localhost:8787
 ```
 
 `npm run dev` seul n'a pas de serveur de synchro (le reste de l'app fonctionne).

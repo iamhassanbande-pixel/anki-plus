@@ -1,11 +1,12 @@
 // Serveur de synchronisation d'Anki+ (Cloudflare Worker + base D1). Sert aussi le site statique.
 //
-//   POST /api/login    { password }            → cookie de session
+//   POST /api/login    { email, password }     → cookie de session
 //   POST /api/logout
 //   GET  /api/records?after=&limit=            → { records, more }
 //   POST /api/records  { rows }                → la version la plus récente de chaque enregistrement gagne
 //
-// Un seul utilisateur : le mot de passe est le secret `APP_PASSWORD` du Worker (jamais dans le code).
+// Un seul utilisateur : son email et son mot de passe sont les secrets `APP_EMAIL` et `APP_PASSWORD` du Worker
+// (jamais dans le code).
 
 // Types minimaux de Cloudflare (évite une dépendance juste pour eux).
 export interface D1Statement {
@@ -19,6 +20,7 @@ export interface D1 {
 export interface Env {
   DB: D1;
   ASSETS: { fetch(request: Request): Promise<Response> };
+  APP_EMAIL?: string;
   APP_PASSWORD?: string;
   /** Adresse officielle : les adresses *.workers.dev y renvoient. */
   CANONICAL_HOST?: string;
@@ -170,12 +172,17 @@ async function api(request: Request, env: Env, url: URL): Promise<Response> {
   if (request.method === "POST" && !request.headers.get("Content-Type")?.startsWith("application/json")) return fail(415, "Format non accepté.");
 
   if (url.pathname === "/api/logout" && request.method === "POST") return json({ ok: true }, 200, { "Set-Cookie": cookie("", 0) });
-  if (!password) return fail(503, "password-not-set");
+  const email = env.APP_EMAIL?.trim().toLowerCase();
+  if (!password || !email) return fail(503, "login-not-set");
 
   if (url.pathname === "/api/login" && request.method === "POST") {
-    const body = (await request.json().catch(() => null)) as { password?: unknown } | null;
+    const body = (await request.json().catch(() => null)) as { email?: unknown; password?: unknown } | null;
+    const givenEmail = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
     const given = typeof body?.password === "string" ? body.password : "";
-    if (!same(await hmac(password, given), await hmac(password, password))) return fail(401, "Mot de passe incorrect.");
+    // Les deux sont toujours comparés : la réponse ne dit pas lequel est faux.
+    const emailOk = same(await hmac(password, givenEmail), await hmac(password, email));
+    const passwordOk = same(await hmac(password, given), await hmac(password, password));
+    if (!emailOk || !passwordOk) return fail(401, "Email ou mot de passe incorrect.");
     return json({ ok: true }, 200, { "Set-Cookie": await sessionCookie(password) });
   }
 
