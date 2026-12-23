@@ -8,7 +8,7 @@ Légende : *Dit* = formulé par le propriétaire (sa demande initiale, entre gui
 
 ## Principe général
 
-- **L'interface change, jamais le comportement.** FSRS, synchronisation Supabase, stockage local, raccourcis clavier et textes français restent tels quels, sauf nécessité visuelle.
+- **L'interface change, jamais le comportement.** FSRS, synchronisation, stockage local, raccourcis clavier et textes français restent tels quels, sauf nécessité visuelle.
   Why (dit) : « sans changer le comportement ».
 - **Plus fin, plus calme, plus cohérent.** Chaque écran sort du même jeu de variables ; aucune valeur visuelle n'est inventée localement.
   Why (dit) : « plus fine, plus calme, plus cohérente et plus agréable ».

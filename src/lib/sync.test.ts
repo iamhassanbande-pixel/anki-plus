@@ -5,7 +5,7 @@ import { AppDB, onLocalChange } from "./db";
 import { convertLegacy } from "./legacy";
 import { createSyncEngine, type PushRecord, type Remote, type RemoteRecord, type SyncOptions } from "./sync";
 
-/** Serveur factice : mêmes règles que supabase/schema.sql (seq croissant, la version la plus récente gagne). */
+/** Serveur factice : mêmes règles que worker/index.ts (seq croissant, la version la plus récente gagne). */
 class FakeRemote implements Remote {
   rows = new Map<string, RemoteRecord>();
   seq = 0;

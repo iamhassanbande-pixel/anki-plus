@@ -1,9 +1,26 @@
 {
-  // Cloudflare (Workers Builds) : héberge le site statique produit par `STATIC_EXPORT=1 npm run build` (dossier « out »).
+  // Cloudflare (Workers Builds) : le Worker `worker/index.ts` répond à /api/* (synchronisation, base D1) et sert
+  // le site statique produit par `STATIC_EXPORT=1 npm run build` (dossier « out »).
   "name": "anki-plus",
+  "main": "worker/index.ts",
   "compatibility_date": "2026-12-01",
+  "workers_dev": true,
   "assets": {
     "directory": "./out",
-    "not_found_handling": "404-page"
-  }
+    "binding": "ASSETS",
+    "not_found_handling": "404-page",
+    // Le Worker voit toutes les requêtes, pour renvoyer les adresses *.workers.dev vers l'adresse officielle.
+    "run_worker_first": true
+  },
+  "vars": {
+    "CANONICAL_HOST": "anki-plus.vinvest.win"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "anki-plus",
+      "database_id": "e4e7cc80-03b8-48c8-ba1c-c9a210ceb99f",
+      "migrations_dir": "migrations"
+    }
+  ]
 }
