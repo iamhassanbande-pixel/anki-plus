@@ -36,6 +36,7 @@ function fakeD1() {
   return { sqlite, db };
 }
 
+const EMAIL = "moi@exemple.fr";
 const PASSWORD = "un long mot de passe é∫";
 let d1: ReturnType<typeof fakeD1>;
 let env: Env;
@@ -47,8 +48,8 @@ const post = (path: string, body: unknown, headers: Record<string, string> = {})
 
 beforeEach(async () => {
   d1 = fakeD1();
-  env = { DB: d1.db, ASSETS: { fetch: async () => new Response("page") }, APP_PASSWORD: PASSWORD, CANONICAL_HOST: "anki-plus.vinvest.win" };
-  cookie = (await post("/api/login", { password: PASSWORD })).headers.get("Set-Cookie")!.split(";")[0];
+  env = { DB: d1.db, ASSETS: { fetch: async () => new Response("page") }, APP_EMAIL: EMAIL, APP_PASSWORD: PASSWORD, CANONICAL_HOST: "anki-plus.vinvest.win" };
+  cookie = (await post("/api/login", { email: EMAIL, password: PASSWORD })).headers.get("Set-Cookie")!.split(";")[0];
   // Le « navigateur » : envoie les appels du client au Worker, avec le cookie de session.
   vi.stubGlobal("fetch", (path: string, init: RequestInit = {}) => call(path, { ...init, headers: { ...init.headers, Cookie: cookie } }));
 });
@@ -57,8 +58,13 @@ afterEach(() => vi.unstubAllGlobals());
 const row = (id: string, clientUpdatedAt: number, data: unknown = { id }): PushRecord => ({ kind: "notes", id, data, deleted: data === null, clientUpdatedAt });
 
 describe("Worker : connexion", () => {
-  it("refuse un mauvais mot de passe et les lectures sans session ou avec un jeton falsifié", async () => {
-    expect((await post("/api/login", { password: "faux" })).status).toBe(401);
+  it("accepte l'email quelles que soient la casse et les espaces autour", async () => {
+    expect((await post("/api/login", { email: "  Moi@Exemple.FR ", password: PASSWORD })).status).toBe(200);
+  });
+
+  it("refuse un mauvais email, un mauvais mot de passe et les lectures sans session ou avec un jeton falsifié", async () => {
+    expect((await post("/api/login", { email: EMAIL, password: "faux" })).status).toBe(401);
+    expect((await post("/api/login", { email: "autre@exemple.fr", password: PASSWORD })).status).toBe(401);
     expect((await call("/api/records")).status).toBe(401);
     expect((await call("/api/records", { headers: { Cookie: `anki_session=${Date.now() + 1e9}.abc` } })).status).toBe(401);
     expect((await call("/api/records", { headers: { Cookie: cookie } })).status).toBe(200);
@@ -69,11 +75,11 @@ describe("Worker : connexion", () => {
     expect((await call("/api/records", { headers: { Cookie: cookie } })).status).toBe(401);
   });
 
-  it("sans secret APP_PASSWORD, personne n'entre", async () => {
-    env.APP_PASSWORD = undefined;
-    const res = await post("/api/login", { password: "" });
+  it.each(["APP_EMAIL", "APP_PASSWORD"] as const)("sans secret %s, personne n'entre", async (secret) => {
+    env[secret] = undefined;
+    const res = await post("/api/login", { email: "", password: "" });
     expect(res.status).toBe(503);
-    await expect(httpRemote.pull(0, 10)).rejects.toThrow(/APP_PASSWORD/);
+    await expect(httpRemote.pull(0, 10)).rejects.toThrow(secret);
   });
 
   it("refuse un envoi qui n'est pas en application/json", async () => {
@@ -161,7 +167,7 @@ describe("deux appareils à travers le serveur", () => {
 describe("explain", () => {
   it("traduit les réponses d'erreur du serveur", () => {
     expect(explain(404)).toMatch(/Pas de serveur/);
-    expect(explain(503, "password-not-set")).toMatch(/APP_PASSWORD/);
+    expect(explain(503, "login-not-set")).toMatch(/APP_EMAIL/);
     expect(explain(401, "Mot de passe incorrect.")).toBe("Mot de passe incorrect.");
     expect(explain(500)).toBe("Erreur du serveur (500).");
   });

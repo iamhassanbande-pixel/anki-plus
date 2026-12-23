@@ -61,7 +61,7 @@ async function request<T>(path: string, body?: unknown): Promise<T> {
 
 /** Message lisible pour une réponse d'erreur du serveur. */
 export function explain(status: number, error?: string): string {
-  if (error === "password-not-set") return "Le mot de passe n’est pas encore enregistré dans Cloudflare (secret APP_PASSWORD).";
+  if (error === "login-not-set") return "L’email et le mot de passe ne sont pas encore enregistrés dans Cloudflare (secrets APP_EMAIL et APP_PASSWORD).";
   if (status === 404 && !error) return "Pas de serveur de synchronisation à cette adresse.";
   return error ?? `Erreur du serveur (${status}).`;
 }
@@ -102,8 +102,8 @@ const store = {
 const engine = () =>
   createSyncEngine(db, httpRemote, { get: () => Number(store.get(CURSOR_KEY)) || 0, set: (n) => store.set(CURSOR_KEY, String(n)) }, { pageSize: 500, maxPushRows: 200, maxPushChars: 500_000 });
 
-export async function signIn(password: string) {
-  await request("/api/login", { password });
+export async function signIn(email: string, password: string) {
+  await request("/api/login", { email, password });
   store.set(SIGNED_IN_KEY, "1");
   setStatus({ phase: "idle", error: undefined });
   void syncNow();
