@@ -2,10 +2,10 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { checkConnection, signIn, signOut, signUp, syncConfigured, syncNow, useSyncStatus } from "@/lib/sync-client";
+import { checkConnection, signIn, signOut, syncNow, useSyncStatus } from "@/lib/sync-client";
 
 const PHASE_TEXT = {
-  unconfigured: "Non configuré",
+  starting: "…",
   "signed-out": "Non connecté",
   idle: "Synchronisé ✓",
   syncing: "Synchronisation en cours…",
@@ -22,29 +22,8 @@ function ago(ms?: number) {
   return new Date(ms).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" });
 }
 
-function Setup() {
-  return (
-    <section className="space-y-3 surface p-4 text-sm">
-      <h2 className="font-semibold">Configurer Supabase (une seule fois)</h2>
-      <ol className="list-decimal space-y-2 pl-5">
-        <li>Crée un projet gratuit sur <b>supabase.com</b>.</li>
-        <li>Ouvre <b>SQL Editor</b>, colle le contenu du fichier <code>supabase/schema.sql</code> et clique sur <b>Run</b>.</li>
-        <li>Dans <b>Project Settings → API</b>, copie l’<b>URL du projet</b> et la clé <b>anon public</b>.</li>
-        <li>
-          Dans le dossier du projet, crée le fichier <code>.env.local</code> :
-          <pre className="mt-1 overflow-x-auto rounded-lg bg-border/50 p-2 text-xs">{`NEXT_PUBLIC_SUPABASE_URL=https://xxxx.supabase.co
-NEXT_PUBLIC_SUPABASE_ANON_KEY=eyJ...`}</pre>
-        </li>
-        <li>Relance l’app (<code>npm run dev</code>). Sur Vercel, ajoute les mêmes deux variables dans <b>Settings → Environment Variables</b>.</li>
-      </ol>
-      <p className="text-muted">Détails dans <code>SUPABASE.md</code>. La clé « anon » est publique par conception : tes données sont protégées par le compte et les règles de sécurité de la table.</p>
-    </section>
-  );
-}
-
 export default function SyncPage() {
   const s = useSyncStatus();
-  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -76,46 +55,31 @@ export default function SyncPage() {
 
       {msg && <p className={`rounded-xl p-3 text-sm ${msg.ok ? "bg-ok/10 text-ok" : "bg-bad/10 text-bad"}`}>{msg.text}</p>}
 
-      {!syncConfigured && <Setup />}
-
-      {syncConfigured && !signedIn && (
+      {s.phase === "signed-out" && (
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            void run(() => signIn(email, password));
+            void run(async () => {
+              await signIn(password);
+              setPassword("");
+            });
           }}
           className="space-y-3 surface p-4"
         >
-          <h2 className="font-semibold">Compte</h2>
-          <input type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" className="field" />
-          <input type="password" required minLength={6} autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Mot de passe (6 caractères minimum)" className="field" />
-          <div className="flex gap-3">
-            <button disabled={busy} className="btn flex-1 bg-accent disabled:opacity-50">Se connecter</button>
-            <button
-              type="button"
-              disabled={busy || !email || password.length < 6}
-              onClick={() =>
-                run(async () => {
-                  const { needsConfirmation } = await signUp(email, password);
-                  return needsConfirmation ? "Compte créé. Clique sur le lien reçu par mail pour le confirmer, puis reviens te connecter." : "Compte créé et connecté.";
-                })
-              }
-              className="btn flex-1 btn-quiet disabled:opacity-50"
-            >
-              Créer le compte
-            </button>
-          </div>
-          <p className="text-xs text-muted">
-            Première fois : « Créer le compte » avec un mot de passe que tu choisis, puis sur l’autre appareil « Se connecter » avec les mêmes identifiants. Une fois ton compte créé, tu peux désactiver
-            les inscriptions dans Supabase (Authentication → Sign In / Providers).
-          </p>
+          <h2 className="font-semibold">Connexion</h2>
+          {s.error && <p className="text-sm text-bad">{s.error}</p>}
+          {/* Identifiant fixe, invisible : permet au gestionnaire de mots de passe d’enregistrer le tien. */}
+          <input type="text" name="username" autoComplete="username" value="anki-plus" readOnly className="hidden" />
+          <input type="password" required autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Mot de passe" aria-label="Mot de passe" className="field" />
+          <button disabled={busy} className="btn w-full bg-accent disabled:opacity-50">Se connecter</button>
+          <p className="text-xs text-muted">Le même mot de passe sur tous tes appareils. L’appareil reste ensuite connecté.</p>
         </form>
       )}
 
-      {syncConfigured && signedIn && (
+      {signedIn && (
         <section className="space-y-3 surface p-4">
           <div className="flex items-center justify-between">
-            <h2 className="font-semibold">{s.email}</h2>
+            <h2 className="font-semibold">Cet appareil</h2>
             <span className={`rounded-full px-2.5 py-0.5 text-sm ${s.phase === "error" ? "bg-bad/15 text-bad" : s.phase === "offline" ? "bg-border text-muted" : "bg-ok/15 text-ok"}`}>
               {PHASE_TEXT[s.phase]}
             </span>
@@ -134,8 +98,8 @@ export default function SyncPage() {
             </button>
             <button disabled={busy} onClick={() => run(signOut)} className="btn flex-1 btn-quiet disabled:opacity-50">Se déconnecter</button>
           </div>
-          <button disabled={busy} onClick={() => run(async () => { await checkConnection(); return "Connexion et table OK ✓"; })} className="text-sm text-accent underline">
-            Vérifier la configuration
+          <button disabled={busy} onClick={() => run(async () => { await checkConnection(); return "Connexion au serveur OK ✓"; })} className="text-sm text-accent underline">
+            Vérifier la connexion
           </button>
         </section>
       )}

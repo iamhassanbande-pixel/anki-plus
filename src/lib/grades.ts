@@ -2,7 +2,7 @@
 //
 // Une échéance est rattachée à un dossier (un dossier de premier niveau regroupe ses sous-dossiers à l'affichage).
 // Elle est stockée comme un réglage synchronisé « exam:<id> » : elle suit donc la synchronisation et la sauvegarde
-// existantes, sans nouvelle table ni migration Supabase.
+// existantes, sans nouvelle table ni migration.
 //
 // Ce module ne touche pas au planning des cartes (la date d'examen d'un dossier, dans le menu du dossier, reste seule à
 // l'influencer). Il sert à mesurer : « est-ce que ça marche » se juge sur les notes obtenues.

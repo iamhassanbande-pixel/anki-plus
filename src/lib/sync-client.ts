@@ -1,33 +1,19 @@
 "use client";
 
-// Branchement du moteur de synchro sur Supabase : authentification, état affiché dans l'app, synchro automatique.
+// Branchement du moteur de synchro sur le serveur d'Anki+ (worker/index.ts) : connexion, état affiché dans
+// l'app, synchro automatique.
 
 import { useSyncExternalStore } from "react";
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { db, mergeDuplicateDecks, onLocalChange } from "./db";
 import { createSyncEngine, pendingCount, type PushRecord, type Remote, type RemoteRecord } from "./sync";
 
-const URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
-const KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-
-/** Les clés Supabase sont-elles renseignées (fichier .env.local ou variables Vercel) ? */
-export const syncConfigured = Boolean(URL && KEY);
-
-let client: SupabaseClient | null = null;
-export function supabase(): SupabaseClient | null {
-  if (!syncConfigured) return null;
-  return (client ??= createClient(URL!, KEY!, {
-    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: "anki-plus-auth" },
-  }));
-}
-
 // ---------- état affiché ----------
 
-export type SyncPhase = "unconfigured" | "signed-out" | "idle" | "syncing" | "offline" | "error";
+/** `starting` : pas encore su si l'appareil est connecté (rendu initial). */
+export type SyncPhase = "starting" | "signed-out" | "idle" | "syncing" | "offline" | "error";
 
 export interface SyncStatus {
   phase: SyncPhase;
-  email?: string;
   /** Dernière synchro réussie (ms). */
   lastSyncAt?: number;
   error?: string;
@@ -35,8 +21,8 @@ export interface SyncStatus {
   pending: number;
 }
 
-const SERVER_STATUS: SyncStatus = { phase: "unconfigured", pending: 0 };
-let status: SyncStatus = { phase: syncConfigured ? "signed-out" : "unconfigured", pending: 0 };
+const INITIAL: SyncStatus = { phase: "starting", pending: 0 };
+let status: SyncStatus = INITIAL;
 const subscribers = new Set<() => void>();
 
 function setStatus(patch: Partial<SyncStatus>) {
@@ -48,58 +34,60 @@ export function useSyncStatus(): SyncStatus {
   return useSyncExternalStore(
     (cb) => (subscribers.add(cb), () => void subscribers.delete(cb)),
     () => status,
-    () => SERVER_STATUS,
+    () => INITIAL,
   );
-}
-
-// ---------- erreurs ----------
-
-const isNetworkMessage = (m: string) => /failed to fetch|network|load failed|fetch failed|timed? ?out/i.test(m);
-
-/** Message lisible pour une erreur Supabase ou réseau. */
-export function explain(e: unknown): string {
-  const err = e as { message?: string; code?: string; details?: string };
-  const msg = err?.message ?? String(e);
-  if (err?.code === "42P01" || /relation .*records.* does not exist|Could not find the table/i.test(msg)) {
-    return "La table « records » n’existe pas : exécute le fichier supabase/schema.sql dans l’éditeur SQL de Supabase.";
-  }
-  if (/invalid login credentials/i.test(msg)) return "Email ou mot de passe incorrect.";
-  if (/email not confirmed/i.test(msg)) return "Email pas encore confirmé : clique sur le lien reçu par mail, puis reconnecte-toi.";
-  if (/user already registered/i.test(msg)) return "Ce compte existe déjà : utilise « Se connecter ».";
-  if (/password should be at least/i.test(msg)) return "Mot de passe trop court (6 caractères minimum).";
-  if (/signups? not allowed|signup is disabled/i.test(msg)) return "La création de compte est désactivée sur ce projet Supabase.";
-  if (/jwt|not authenticated|permission denied|row-level security/i.test(msg)) return "Session expirée ou accès refusé : reconnecte-toi.";
-  return msg;
 }
 
 // ---------- serveur ----------
 
-export function supabaseRemote(c: SupabaseClient, userId: string): Remote {
-  const fail = (error: { message: string; code?: string }) => Object.assign(new Error(explain(error)), { network: isNetworkMessage(error.message) });
-  return {
-    async pull(afterSeq: number, limit: number): Promise<RemoteRecord[]> {
-      const { data, error } = await c
-        .from("records")
-        .select("kind,id,data,deleted,client_updated_at,seq")
-        .gt("seq", afterSeq)
-        .order("seq", { ascending: true })
-        .limit(limit);
-      if (error) throw fail(error);
-      return (data ?? []).map((r) => ({ kind: r.kind, id: r.id, data: r.data, deleted: r.deleted, clientUpdatedAt: Number(r.client_updated_at), seq: Number(r.seq) }));
-    },
-    async push(rows: PushRecord[]) {
-      const { error } = await c.from("records").upsert(
-        rows.map((r) => ({ user_id: userId, kind: r.kind, id: r.id, data: r.data, deleted: r.deleted, client_updated_at: r.clientUpdatedAt })),
-        { onConflict: "user_id,kind,id" },
-      );
-      if (error) throw fail(error);
-    },
-  };
+const SESSION_EXPIRED = "Session expirée : reconnecte-toi.";
+
+/** Appel à l'API ; lève une erreur lisible (`network` : pas de réseau, `signedOut` : session refusée). */
+async function request<T>(path: string, body?: unknown): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      cache: "no-store",
+      signal: AbortSignal.timeout(30_000),
+      ...(body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+    });
+  } catch {
+    throw Object.assign(new Error("Pas de réseau."), { network: true });
+  }
+  if (res.ok) return (await res.json()) as T;
+  const error = ((await res.json().catch(() => null)) as { error?: string } | null)?.error;
+  throw Object.assign(new Error(explain(res.status, error)), { signedOut: res.status === 401 });
 }
 
-// ---------- compte ----------
+/** Message lisible pour une réponse d'erreur du serveur. */
+export function explain(status: number, error?: string): string {
+  if (error === "password-not-set") return "Le mot de passe n’est pas encore enregistré dans Cloudflare (secret APP_PASSWORD).";
+  if (status === 404 && !error) return "Pas de serveur de synchronisation à cette adresse.";
+  return error ?? `Erreur du serveur (${status}).`;
+}
+
+export const httpRemote: Remote = {
+  async pull(afterSeq: number, limit: number): Promise<RemoteRecord[]> {
+    // Le serveur coupe une réponse trop lourde (images) : on demande la suite jusqu'à remplir la page.
+    const out: RemoteRecord[] = [];
+    for (let after = afterSeq; ; after = out[out.length - 1].seq) {
+      const page = await request<{ records: RemoteRecord[]; more: boolean }>(`/api/records?after=${after}&limit=${limit - out.length}`);
+      out.push(...page.records);
+      if (!page.more || !page.records.length || out.length >= limit) return out;
+    }
+  },
+  async push(rows: PushRecord[]) {
+    await request("/api/records", { rows });
+  },
+};
+
+// ---------- connexion ----------
 
 const LAST_OK_KEY = "anki-plus:sync:last-ok";
+const SIGNED_IN_KEY = "anki-plus:sync:signed-in";
+const CURSOR_KEY = "anki-plus:sync:cursor:d1";
+/** Serveur auquel cet appareil s'est synchronisé la dernière fois. */
+const SERVER_KEY = "anki-plus:sync:uid";
 
 const store = {
   get: (k: string) => {
@@ -110,42 +98,26 @@ const store = {
   },
 };
 
-function engineFor(c: SupabaseClient, uid: string) {
-  const key = `anki-plus:sync:cursor:${uid}`;
-  return createSyncEngine(db, supabaseRemote(c, uid), { get: () => Number(store.get(key)) || 0, set: (n) => store.set(key, String(n)) });
-}
+// Envois modestes : le temps de calcul d'un Worker est limité à chaque requête.
+const engine = () =>
+  createSyncEngine(db, httpRemote, { get: () => Number(store.get(CURSOR_KEY)) || 0, set: (n) => store.set(CURSOR_KEY, String(n)) }, { pageSize: 500, maxPushRows: 200, maxPushChars: 500_000 });
 
-export async function signIn(email: string, password: string) {
-  const c = supabase();
-  if (!c) throw new Error("Supabase n’est pas configuré.");
-  const { error } = await c.auth.signInWithPassword({ email: email.trim(), password });
-  if (error) throw new Error(explain(error));
+export async function signIn(password: string) {
+  await request("/api/login", { password });
+  store.set(SIGNED_IN_KEY, "1");
+  setStatus({ phase: "idle", error: undefined });
   void syncNow();
 }
 
-/** Crée le compte. `needsConfirmation` : Supabase exige de cliquer le lien reçu par mail avant de pouvoir se connecter. */
-export async function signUp(email: string, password: string): Promise<{ needsConfirmation: boolean }> {
-  const c = supabase();
-  if (!c) throw new Error("Supabase n’est pas configuré.");
-  const { data, error } = await c.auth.signUp({ email: email.trim(), password });
-  if (error) throw new Error(explain(error));
-  if (data.session) void syncNow();
-  return { needsConfirmation: !data.session };
-}
-
 export async function signOut() {
-  await supabase()?.auth.signOut();
-  setStatus({ phase: "signed-out", email: undefined, error: undefined });
+  store.set(SIGNED_IN_KEY, "0");
+  setStatus({ phase: "signed-out", error: undefined });
+  await request("/api/logout", {}).catch(() => {});
 }
 
-/** Vérifie que le projet Supabase est prêt (table créée, session valide) ; lève une erreur lisible sinon. */
+/** Vérifie que le serveur répond et que la session est valide ; lève une erreur lisible sinon. */
 export async function checkConnection(): Promise<void> {
-  const c = supabase();
-  if (!c) throw new Error("Supabase n’est pas configuré.");
-  const { data } = await c.auth.getSession();
-  if (!data.session) throw new Error("Pas connecté.");
-  const { error } = await c.from("records").select("seq").limit(1);
-  if (error) throw new Error(explain(error));
+  await request("/api/records?limit=1");
 }
 
 // ---------- synchro ----------
@@ -153,7 +125,7 @@ export async function checkConnection(): Promise<void> {
 let running: Promise<void> | null = null;
 let again = false;
 
-/** Synchronise maintenant. Appels simultanés regroupés ; sans effet si non configuré ou déconnecté. */
+/** Synchronise maintenant. Appels simultanés regroupés ; sans effet si déconnecté. */
 export function syncNow(): Promise<void> {
   if (running) {
     again = true;
@@ -173,37 +145,34 @@ export function syncNow(): Promise<void> {
 }
 
 async function runOnce() {
-  const c = supabase();
-  if (!c) return;
-  const { data } = await c.auth.getSession();
-  const session = data.session;
-  if (!session) {
-    setStatus({ phase: "signed-out", email: undefined, pending: await pendingCount(db) });
+  if (store.get(SIGNED_IN_KEY) !== "1") {
+    setStatus({ phase: "signed-out", pending: await pendingCount(db) });
     return;
   }
-  const uid = session.user.id;
-  const engine = engineFor(c, uid);
-  // Autre compte que la dernière fois sur cet appareil : les données locales doivent rejoindre ce compte.
-  if (store.get("anki-plus:sync:uid") !== uid) {
-    await engine.markAllDirty();
-    store.set("anki-plus:sync:uid", uid);
+  const sync = engine();
+  // Première synchro avec ce serveur : les données de cet appareil doivent le rejoindre.
+  if (store.get(SERVER_KEY) !== "d1") {
+    await sync.markAllDirty();
+    store.set(SERVER_KEY, "d1");
   }
-  setStatus({ phase: "syncing", email: session.user.email });
+  setStatus({ phase: "syncing" });
   try {
-    await engine.syncNow();
+    await sync.syncNow();
     // Deux appareils ont pu créer le même dossier avant de se synchroniser : on les réunit (pas pendant une révision,
     // pour ne pas déplacer des cartes en cours de session), puis on renvoie ce changement.
     if (!location.pathname.startsWith("/review") && (await mergeDuplicateDecks()) > 0) again = true;
     const now = Date.now();
     store.set(LAST_OK_KEY, String(now)); // survit au rechargement : sert à signaler une synchro interrompue depuis longtemps
-    setStatus({ phase: "idle", lastSyncAt: now, error: undefined, pending: await engine.pendingCount() });
+    setStatus({ phase: "idle", lastSyncAt: now, error: undefined, pending: await sync.pendingCount() });
   } catch (e) {
-    const offline = (typeof navigator !== "undefined" && !navigator.onLine) || (e as { network?: boolean }).network || isNetworkMessage(String((e as Error)?.message ?? e));
+    const err = e as Error & { network?: boolean; signedOut?: boolean };
+    const offline = (typeof navigator !== "undefined" && !navigator.onLine) || err.network;
+    if (err.signedOut) store.set(SIGNED_IN_KEY, "0");
     setStatus({
-      phase: offline ? "offline" : "error",
-      error: offline ? undefined : explain(e),
+      phase: err.signedOut ? "signed-out" : offline ? "offline" : "error",
+      error: err.signedOut ? SESSION_EXPIRED : offline ? undefined : err.message,
       lastSyncAt: status.lastSyncAt ?? (Number(store.get(LAST_OK_KEY)) || undefined),
-      pending: await engine.pendingCount(),
+      pending: await sync.pendingCount(),
     });
   }
 }
@@ -212,8 +181,7 @@ let started = false;
 
 /** Lance la synchro automatique : au démarrage, au retour sur l'app, en ligne, après chaque modification, et toutes les minutes. */
 export function startAutoSync(): () => void {
-  const c = supabase();
-  if (!c || started) return () => {};
+  if (started) return () => {};
   started = true;
 
   let debounce: ReturnType<typeof setTimeout> | undefined;
@@ -228,12 +196,7 @@ export function startAutoSync(): () => void {
   const interval = setInterval(() => document.visibilityState === "visible" && void syncNow(), 60_000);
   document.addEventListener("visibilitychange", onVisible);
   window.addEventListener("online", onOnline);
-
-  // INITIAL_SESSION arrive tout de suite ; le callback ne doit pas appeler Supabase directement.
-  const { data: sub } = c.auth.onAuthStateChange((_event, session) => {
-    if (session) setTimeout(() => void syncNow(), 0);
-    else setStatus({ phase: "signed-out", email: undefined });
-  });
+  void syncNow();
 
   return () => {
     started = false;
@@ -242,6 +205,5 @@ export function startAutoSync(): () => void {
     clearInterval(interval);
     document.removeEventListener("visibilitychange", onVisible);
     window.removeEventListener("online", onOnline);
-    sub.subscription.unsubscribe();
   };
 }
